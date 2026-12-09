@@ -119,7 +119,7 @@ jobs:
       # Node 22: o Vitest 4 (rolldown) exige Node ^20.19 || >=22.12 para os testes; o pacote em si roda em >=20.18.1.
       # Sem cache do npm de propósito: pipeline de release não restaura caches compartilhados.
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -183,7 +183,7 @@ jobs:
       id-token: write # provenance do npm
     steps:
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
