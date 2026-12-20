@@ -240,13 +240,13 @@ async function renameReplace(from: string, to: string): Promise<void> {
  * fsync e `rename` sobre o destino, então um leitor concorrente nunca vê arquivo parcial. Recusa
  * destino que seja link ou não seja arquivo regular.
  */
-async function writeFileAtomic(file: string, document: string): Promise<void> {
+export async function writeFileAtomic(file: string, document: string | Uint8Array): Promise<void> {
   const tmp = `${file}.tmp-${randomBytes(6).toString("hex")}`;
   const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0);
   const fh = await open(tmp, flags, 0o600);
   try {
     try {
-      await fh.writeFile(document, "utf8");
+      await (typeof document === "string" ? fh.writeFile(document, "utf8") : fh.writeFile(document));
       await fh.sync();
     } finally {
       await fh.close();

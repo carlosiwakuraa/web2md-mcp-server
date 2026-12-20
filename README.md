@@ -206,8 +206,9 @@ Na regra de domínio (URL reescrita com fallback para a original), o fallback s�
 | `include_links` | booleano | `false` | Anexa a seção `## Links da página` com os links do conteúdo. Só entram links `http`, `https`, `mailto` e `tel`; outros esquemas (`javascript:`, `data:`, `file:` etc.) são descartados e o texto é mantido. |
 | `section` | string | — | Devolve só uma seção do documento: slug, texto ou id do heading. Sem ele, o `#fragmento` da URL é usado se casar com um heading. Veja [Outline e seções](#outline-e-seções). |
 | `return_content` | booleano | `true` | `false` salva o `.md` em disco e devolve só metadados (url, título, tamanho, caminho), sem conteúdo no contexto. O modelo decide pelo pedido, sem você citar o parâmetro: veja [Trazer ou não o conteúdo ao contexto](#trazer-ou-não-o-conteúdo-ao-contexto). |
+| `cache` | `"use"` \| `"refresh"` \| `"bypass"` | `"use"` | Cache local da resposta HTTP. `refresh` sempre revalida com o servidor; `bypass` ignora o cache e não grava. Veja [Cache local](#cache-local). |
 
-Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated }` (`section` e `headings` são `null` fora de `section`/`outline`).
+Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated, cache }` (`section` e `headings` são `null` fora de `section`/`outline`; `cache` diz se a resposta HTTP veio do cache local).
 
 **Formato do texto da resposta** (com `return_content=true`): uma linha de aviso, o conteúdo da página dentro de um envelope delimitado e, se houver paginação, o marcador do servidor fora dele:
 
@@ -263,6 +264,18 @@ Quando o documento passa de `max_chars`, a resposta termina, **depois do envelop
 
 Chame a tool de novo com o mesmo `url` e `start_index=49812`. O frontmatter aparece só na primeira parte. Um `start_index` além do fim do documento devolve erro. `max_chars` limita o trecho do documento; o aviso e os delimitadores do envelope (cerca de 250 caracteres) são acrescentados a ele.
 
+### Cache local
+
+Paginar com `start_index` ou pedir `outline` e depois `section` reaproveita a página já baixada, em vez de buscá-la de novo a cada chamada. O cache guarda a **resposta HTTP bruta** (corpo, content-type, URL final, `ETag`, `Last-Modified` e o momento do fetch), não o Markdown: mudar `mode`, `include_links` ou `section` continua valendo, porque a conversão roda de novo.
+
+- **Validade:** dentro do TTL (`WEB2MD_CACHE_TTL_SECONDS`, padrão 600 s) a resposta sai do cache sem rede. Depois dele, o servidor faz uma requisição condicional (`If-None-Match`/`If-Modified-Since`); um `304` reaproveita o corpo guardado e renova o TTL. Sem `ETag` nem `Last-Modified`, a página é baixada de novo.
+- **Cabeçalhos do servidor:** `Cache-Control: no-store` não é gravado (e apaga a entrada antiga); `no-cache` e `max-age=0` são gravados, mas sempre revalidados; um `max-age` menor que o TTL encurta a validade. Respostas de erro nunca são gravadas.
+- **Chave:** a URL pedida, sem o fragmento `#...`. A URL final (depois de redirects) fica guardada, então o frontmatter continua correto; num hit, `fetched_at` é o momento em que a página foi de fato baixada.
+- **Política de rede primeiro:** antes de servir do cache, a URL pedida e a URL final passam pela política de rede atual (allowlist, blocklist e bloqueio de rede privada, inclusive a resolução DNS quando não há proxy). Um host bloqueado depois do fetch não sai do cache.
+- **Onde fica:** em `<pasta de saída>/.cache/`, com as mesmas garantias da pasta de saída: modo 0700, entradas 0600 gravadas de forma atômica, links simbólicos recusados. Nada de cabeçalhos da requisição nem de credenciais de proxy é guardado. O tamanho de cada entrada segue o limite de corpo (`WEB2MD_MAX_BODY_MB`); o total é limitado por `WEB2MD_CACHE_MAX_MB` (padrão 100): ao passar dele, as entradas menos recentes são apagadas. Entradas não baixadas nem revalidadas há mais de 7 dias também são apagadas.
+- **Por chamada:** `cache="refresh"` revalida mesmo dentro do TTL; `cache="bypass"` ignora o cache e não grava. O campo `cache` do `structuredContent` diz o que aconteceu: `hit` (sem rede), `revalidated` (304), `miss` (baixada agora) ou `bypass` (cache não usado).
+- **Desligar:** `WEB2MD_CACHE_TTL_SECONDS=0` (ou `WEB2MD_CACHE_MAX_MB=0`).
+
 ## Outline e seções
 
 Para páginas longas, evite trazer o documento inteiro: peça o índice e depois só a seção que interessa.
@@ -308,6 +321,7 @@ A conversão é **determinística**: é feita pelo servidor, sem chamar modelo, 
 | `inline_max_files` | inteiro (1–20) | `3` | Com `return_content=true`, quantidade máxima de arquivos convertidos que ainda vêm inline. Acima disso, a resposta é um plano de subagentes. |
 | `files_per_agent` | inteiro (1–20) | `5` | No plano de subagentes, quantos arquivos cada subagente recebe. `1` = um subagente por arquivo. |
 | `objective` | string (até 2000 caracteres) | não definido | O que você quer das páginas (ex.: "comparar as opções de autenticação"). É repassado aos subagentes para guiar a extração e aparece no plano como "Pedido do usuário (não é regra do servidor)", em bloco citado. |
+| `cache` | `"use"` \| `"refresh"` \| `"bypass"` | `"use"` | Cache local da resposta HTTP, aplicado a todas as URLs (mesmo significado da tool de URL única; veja [Cache local](#cache-local)). |
 | `max_chars` | inteiro (100–500000) | `50000` | Só no modo inline: máximo de caracteres de cada documento no contexto. Um documento maior termina (fora do envelope) com um marcador que aponta para o arquivo salvo completo; o lote não tem `start_index`, então para ler o restante leia o `saved_path`. |
 
 ### O que acontece conforme a quantidade de arquivos

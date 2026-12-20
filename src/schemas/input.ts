@@ -13,6 +13,14 @@ export const httpUrl = z
     message: "A URL deve começar com http:// ou https://",
   });
 
+/** Uso do cache local de respostas HTTP (compartilhado com a tool de lote). */
+export const CacheModeSchema = z
+  .enum(["use", "refresh", "bypass"])
+  .default("use")
+  .describe(
+    'Cache local da resposta HTTP. "use" (padrão): dentro do TTL reaproveita a página já baixada sem rede (paginar com start_index ou pedir outline/section em sequência não baixa de novo); depois do TTL revalida com o servidor. "refresh": sempre revalida com o servidor antes de usar. "bypass": ignora o cache e não grava. Use "refresh" ou "bypass" quando o usuário pedir a versão mais recente da página.',
+  );
+
 export const InputSchema = z
   .object({
     url: httpUrl.describe(
@@ -62,6 +70,7 @@ export const InputSchema = z
       .describe(
         'Se true (padrão), devolve o Markdown completo no contexto do modelo com paginação via max_chars/start_index. Se false, salva o arquivo em disco e devolve apenas metadados (url, título, tamanho, caminho) — útil para fetch em lote ou quando o conteúdo será lido depois por uma ferramenta de arquivo. Use false quando o usuário só pedir para salvar, baixar ou exportar a página, sem perguntar nada sobre o conteúdo.',
       ),
+    cache: CacheModeSchema,
   })
   .strict();
 
@@ -111,4 +120,9 @@ export const OutputSchema = z.object({
     .string()
     .nullable()
     .describe("Caminho absoluto do arquivo .md com o documento completo salvo em disco, ou null se a gravação falhou."),
+  cache: z
+    .enum(["hit", "revalidated", "miss", "bypass"])
+    .describe(
+      'Origem da resposta HTTP: "hit" (cache local, sem rede), "revalidated" (servidor confirmou com 304 que não mudou), "miss" (baixada agora) ou "bypass" (cache não usado).',
+    ),
 });

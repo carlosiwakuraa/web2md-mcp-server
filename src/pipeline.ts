@@ -1,5 +1,6 @@
 import { MAX_CONCURRENT_REQUESTS, MAX_QUEUED_REQUESTS } from "./constants.js";
 import { createLimiter, LimiterError, type Limiter } from "./limiter.js";
+import { withCacheOptions } from "./stages/cache.js";
 import { fetchPage } from "./stages/fetch.js";
 import {
   matchFragment,
@@ -11,7 +12,7 @@ import {
   type HeadingInfo,
 } from "./stages/outline.js";
 import { firstH1, paginate, renderDocument } from "./stages/postprocess.js";
-import type { FetchOptions, Frontmatter, Mode, PageSlice, ToolInput, ToolMode } from "./types.js";
+import type { CacheStatus, FetchOptions, Frontmatter, Mode, PageSlice, ToolInput, ToolMode } from "./types.js";
 import { conversionErrors } from "./worker/conversion-errors.js";
 import { convertHtmlInWorker, postProcessInWorker, type ConvertInWorkerOptions } from "./worker/client.js";
 
@@ -43,6 +44,8 @@ export type PipelineResult = PageSlice & {
   headings: OutlineEntry[] | null;
   /** true se `headings` foi cortada em MAX_STRUCTURED_HEADINGS (há mais headings do que os listados). */
   headings_truncated: boolean;
+  /** Como a resposta HTTP foi obtida (cache local de respostas). */
+  cache: CacheStatus;
 };
 
 /**
@@ -120,13 +123,15 @@ async function runPipelineUnlimited(
   fetchOpts: FetchOptions | undefined,
   runOpts: RunOptions,
 ): Promise<PipelineResult> {
-  const fetched = await fetchPage(input.url, fetchOpts);
+  const fetched = await fetchPage(input.url, withCacheOptions(fetchOpts, input.cache));
   if (runOpts.signal?.aborted) throw conversionErrors.aborted();
 
   // Seção: `section` é estrito (erro se não casar); o fragmento da URL é leniente (ignorado se não casar,
   // e não vale no modo outline, que quer o índice inteiro). Os headings são listados no worker.
   const outline = input.mode === "outline";
   const wantHeadings = outline || input.section !== undefined || input.fragment !== undefined;
+  // Em hit do cache, fetched_at é o momento em que a página foi de fato obtida do servidor.
+  const fetchedAt = formatLocalIso(fetched.fetchedAt === undefined ? new Date() : new Date(fetched.fetchedAt));
 
   let fm: Frontmatter;
   let body: string;
@@ -139,7 +144,7 @@ async function runPipelineUnlimited(
     fm = {
       url: fetched.finalUrl,
       title: firstH1(body),
-      fetched_at: formatLocalIso(),
+      fetched_at: fetchedAt,
       source: "native-markdown",
     };
   } else {
@@ -162,13 +167,20 @@ async function runPipelineUnlimited(
       title: page.meta.title,
       description: page.meta.description,
       lang: page.meta.lang,
-      fetched_at: formatLocalIso(),
+      fetched_at: fetchedAt,
       source: "html",
     };
   }
 
   const document = renderDocument(fm, body);
-  const common = { source: fm.source, url: fm.url, document, document_chars: document.length, title: fm.title };
+  const common = {
+    source: fm.source,
+    url: fm.url,
+    document,
+    document_chars: document.length,
+    title: fm.title,
+    cache: fetched.cache ?? ("bypass" as const),
+  };
 
   let target: HeadingInfo | undefined;
   if (wantHeadings) {
