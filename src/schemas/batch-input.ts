@@ -21,7 +21,7 @@ export const BatchInputSchema = z
       .boolean()
       .default(true)
       .describe(
-        "Se false, salva todos os .md em disco e devolve só o manifesto: nada do conteúdo vai ao contexto. Se true (padrão), o conteúdo vem ao contexto quando a quantidade de arquivos convertidos é pequena (inline_max_files); acima disso, NÃO vem ao contexto principal e a resposta traz um plano para invocar subagentes.",
+        "Se false, salva todos os .md em disco e devolve só o manifesto: nada do conteúdo vai ao contexto. Se true (padrão), o conteúdo vem ao contexto quando a quantidade de arquivos convertidos é pequena (inline_max_files); acima disso, NÃO vem ao contexto principal e a resposta traz um plano para invocar subagentes. Use false quando o usuário só pedir para salvar, baixar ou exportar as páginas, sem perguntar nada sobre o conteúdo.",
       ),
     inline_max_files: z
       .number()
