@@ -23,6 +23,10 @@ export interface ToolInput {
   section?: string;
   /** Fragmento da URL (`#x`) usado como seção quando `section` não vem (leniente: ignorado se não casar). */
   fragment?: string;
+  /** Busca dentro da página: devolve só os trechos mais relevantes (ver stages/search.ts). */
+  query?: string;
+  /** Máximo de trechos devolvidos com `query` (padrão 3). */
+  max_results?: number;
 }
 
 // ---------------------------------------------------------------- etapas 1-2

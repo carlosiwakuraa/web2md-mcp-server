@@ -2,6 +2,10 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
+## v1.6.0 (em desenvolvimento)
+
+- **Busca dentro da página (`query`):** devolve só os trechos mais relevantes de uma página longa (cada heading até o próximo, ranqueados por BM25 sem diferenciar caixa nem acentos, com peso extra para o heading), cada um com o caminho de headings, e `matches` no `structuredContent`. `max_results` (padrão 3) define quantos; com `section`, a busca fica restrita à seção (ver [Busca dentro da página](README.md#busca-dentro-da-página-query)).
+
 ## v1.5.0
 
 - **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](README.md#trazer-ou-não-o-conteúdo-ao-contexto)).

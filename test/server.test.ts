@@ -180,7 +180,7 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
     expect(input.required).toEqual(["url"]);
     expect(input.additionalProperties).toBe(false);
     expect(Object.keys(input.properties).sort()).toEqual(
-      ["include_links", "max_chars", "mode", "return_content", "section", "start_index", "url"].sort(),
+      ["include_links", "max_chars", "max_results", "mode", "query", "return_content", "section", "start_index", "url"].sort(),
     );
     expect(input.properties.mode.enum).toEqual(["article", "full", "outline"]);
     expect(input.properties.section.type).toBe("string");
@@ -204,7 +204,7 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
 
     expect(tool.outputSchema.type).toBe("object");
     expect(Object.keys(tool.outputSchema.properties).sort()).toEqual(
-      ["document_chars", "headings", "headings_truncated", "next_start_index", "saved_path", "section", "source", "total_chars", "url"].sort(),
+      ["document_chars", "headings", "headings_truncated", "matches", "next_start_index", "saved_path", "section", "source", "total_chars", "url"].sort(),
     );
   });
 
@@ -419,6 +419,44 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
     expect(none.result!.isError).toBe(true);
     expect(none.result!.content[0].text).toContain("não encontrada");
     expect(none.result!.content[0].text).toContain("instalacao");
+  });
+
+  it("query: trechos relevantes no envelope, matches no structuredContent e arquivo salvo completo", async () => {
+    const url = `${baseUrl}/guide.md`;
+    const r = await client.callTool({ url, query: "requisitos node", max_results: 2 });
+    expect(r.result!.isError).toBeFalsy();
+    const parts = unwrap(r.result!.content[0].text);
+    expect(parts.body).toContain("[Resultado 1 de ");
+    expect(parts.body).toContain("Instalação > Requisitos");
+    expect(parts.body).toContain("Node 20.");
+    expect(parts.body).not.toContain("Use assim.");
+    const sc = r.result!.structuredContent;
+    expect(sc.matches[0]).toMatchObject({ slug: "requisitos", heading: "Requisitos", level: 3, path: ["Instalação", "Requisitos"] });
+    expect(sc.matches.length).toBeLessThanOrEqual(2);
+    expect(sc.next_start_index).toBeNull();
+    const saved = readFileSync(sc.saved_path, "utf8");
+    expect(saved.length).toBe(sc.document_chars);
+    expect(saved.slice(sc.matches[0].start, sc.matches[0].end).startsWith("### Requisitos")).toBe(true);
+    expect(saved).toContain("Use assim.");
+
+    const none = await client.callTool({ url, query: "kubernetes" });
+    expect(none.result!.isError).toBeFalsy();
+    expect(none.result!.structuredContent.matches).toEqual([]);
+    const noneParts = unwrap(none.result!.content[0].text);
+    expect(noneParts.body).toContain("Nenhum trecho corresponde à busca.");
+    expect(noneParts.tail).toContain('mode="outline"');
+
+    const outline = await client.callTool({ url, query: "node", mode: "outline" });
+    expect(outline.result!.isError).toBe(true);
+    expect(outline.result!.content[0].text).toContain('mode="outline"');
+    const paged = await client.callTool({ url, query: "node", start_index: 10 });
+    expect(paged.result!.isError).toBe(true);
+    expect(paged.result!.content[0].text).toContain("start_index > 0");
+    const many = await client.callTool({ url, query: "node", max_results: 11 });
+    expect(many.result!.isError).toBe(true);
+
+    const plain = await client.callTool({ url });
+    expect(plain.result!.structuredContent.matches).toBeNull();
   });
 
   it("conteúdo hostil (payloads do relatório) não fecha o envelope nem forja marcadores do servidor", async () => {
