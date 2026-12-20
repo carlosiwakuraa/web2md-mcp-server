@@ -216,3 +216,29 @@ describe("mensagem de erro inesperado", () => {
     }
   });
 });
+
+describe("prescanHtml: texto cru não esconde elementos", () => {
+  const L = { maxNodes: 1_000, maxDepth: 64 };
+  const many = (n: number) => "<i></i>".repeat(n);
+
+  it.each([
+    ["<svg><title> sem fechamento", `<svg><title>${many(5_000)}`],
+    ["<svg><title> fechado", `<svg><title>${many(5_000)}</title></svg>`],
+    ["<svg><style>", `<svg><style>${many(5_000)}</style></svg>`],
+    ["<svg><script>", `<svg><script>${many(5_000)}</script></svg>`],
+    ["<math><mtext><style>", `<math><style>${many(5_000)}</style></math>`],
+    ["</svg> forjado em atributo", `<svg><g x="</svg>"><script>${many(5_000)}</script></svg>`],
+    ["<title> sem fechamento fora de svg", `<title>${many(5_000)}`],
+  ])("%s é rejeitado pela contagem de elementos", (_name, html) => {
+    expect(() => prescanHtml(html, L)).toThrow(/elementos HTML demais/);
+  });
+
+  it("aninhamento escondido em <svg><title> é rejeitado pela profundidade", () => {
+    expect(() => prescanHtml(`<svg><title>${"<b>".repeat(5_000)}`, L)).toThrow(/aninhamento excessivo/);
+  });
+
+  it("HTML em strings de <script> comum continua aceito (sem falso positivo)", () => {
+    const html = `<script>${"var s='<div>';".repeat(1_500)}</script><p>ok</p>`;
+    expect(() => prescanHtml(html, L)).not.toThrow();
+  });
+});

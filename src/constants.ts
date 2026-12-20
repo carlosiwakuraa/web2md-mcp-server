@@ -29,6 +29,8 @@ export const JS_MIN_SCRIPTS = 3;
 /** Lote (v1.2): limites e padrões. */
 export const MAX_BATCH_URLS = 20;
 export const BATCH_CONCURRENCY = 4;
+/** Teto da SOMA de caracteres devolvidos inline por um lote (max_chars é por documento; o orçamento é dividido entre eles). */
+export const MAX_BATCH_INLINE_CHARS = 1_000_000;
 /** Até esta quantidade de arquivos o conteúdo pode vir inline; acima, o plano de subagentes. */
 export const DEFAULT_INLINE_MAX_FILES = 3;
 /** Quantidade de arquivos por subagente no plano de despacho. */
@@ -73,6 +75,14 @@ export const CONVERSION_MAX_OLD_GEN_MB = 1024;
 export const MAX_CONCURRENT_CONVERSIONS = 4;
 /** Conversões esperando vaga; acima disso a chamada falha na hora com "servidor ocupado". */
 export const MAX_QUEUED_CONVERSIONS = 64;
+/**
+ * Requisições (fetch + conversão) simultâneas no processo inteiro. Limita quantos corpos HTML ficam na memória
+ * ao mesmo tempo (cada um até WEB2MD_MAX_BODY_MB) quando muitas chamadas chegam em paralelo — por exemplo,
+ * induzidas por conteúdo injetado numa página.
+ */
+export const MAX_CONCURRENT_REQUESTS = 16;
+/** Requisições esperando vaga; acima disso a chamada falha na hora com "servidor ocupado". */
+export const MAX_QUEUED_REQUESTS = 64;
 /** Um worker é reciclado depois de tantas conversões (limita crescimento de memória acumulado). */
 export const WORKER_MAX_TASKS = 50;
 /** Worker ocioso é encerrado depois deste tempo. */

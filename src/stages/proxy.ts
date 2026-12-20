@@ -2,7 +2,7 @@ import type net from "node:net";
 import { Agent, Dispatcher, ProxyAgent } from "undici";
 import { effectiveEnv } from "../env.js";
 import { errors } from "../errors.js";
-import { lookupId, type GuardedLookup } from "./netpolicy.js";
+import { canonicalHost, lookupId, type GuardedLookup } from "./netpolicy.js";
 
 // ---------------------------------------------------------------- configuração
 
@@ -83,7 +83,7 @@ export function parseNoProxy(raw: string | undefined): NoProxyEntry[] {
       else if (p !== "") continue; // lixo depois dos dois pontos
     }
     // IPv6 sem colchetes e sem porta fica inteiro em `host`.
-    host = host.replace(/^\*?\./, "");
+    host = canonicalHost(host.replace(/^\*?\./, "")) ?? "";
     if (!host) continue;
     const isIp = IPV4.test(host) || host.includes(":");
     entries.push({ host, port, allowSubdomains: !isIp });
@@ -98,7 +98,8 @@ function defaultPort(url: URL): number {
 
 /** true se a URL deve ir direto, sem proxy, segundo as entradas de NO_PROXY. */
 export function matchesNoProxy(url: URL, entries: NoProxyEntry[]): boolean {
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = canonicalHost(url.hostname);
+  if (host === null) return false; // nome inválido nunca vai direto
   const port = defaultPort(url);
   for (const e of entries) {
     if (e.host === "*") return true;

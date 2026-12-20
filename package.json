@@ -69,5 +69,11 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "tmp": "^0.2.7",
+    "@anthropic-ai/mcpb": {
+      "zod": "$zod"
+    }
   }
 }

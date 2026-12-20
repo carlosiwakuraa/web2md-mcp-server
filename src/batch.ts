@@ -3,15 +3,20 @@ import path from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { decideDispatch, planGroups, renderBatchText, slugFromFileName, truncateInline } from "./batch-plan.js";
 import type { BatchDeps, BatchItem, BatchStructured, InlineDoc } from "./batch-types.js";
-import { BATCH_CONCURRENCY, BATCH_DEADLINE_MS, FETCH_TIMEOUT_MS } from "./constants.js";
+import { BATCH_CONCURRENCY, BATCH_DEADLINE_MS, FETCH_TIMEOUT_MS, MAX_BATCH_INLINE_CHARS } from "./constants.js";
 import { outputFileName, resolveOutputDir, saveConversion } from "./output.js";
 import { runPipeline } from "./pipeline.js";
+import { clientErrorMessage } from "./errors.js";
 import type { BatchInput } from "./schemas/batch-input.js";
 import type { Mode } from "./types.js";
 
+/** Mensagens fixas geradas pelo próprio lote (string) passam; erros só passam se forem Web2mdError. */
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return typeof err === "string" ? err : clientErrorMessage(err, "erro inesperado no lote");
 }
+
+/** Mensagem fixa para falha de gravação: o erro do sistema de arquivos (caminhos, errno) fica só no stderr. */
+export const SAVE_FAILED_MESSAGE = "Convertida, mas não foi possível salvar o arquivo; veja o log do servidor";
 
 /**
  * Executa `worker` sobre `items` com no máximo `limit` execuções simultâneas, gravando cada
@@ -40,8 +45,8 @@ async function runPool<T, R>(
 
 interface Converted {
   item: BatchItem;
-  /** Texto inline (documento completo truncado em max_chars) e marcador de truncamento. Fora do item/structuredContent: só vira saída no despacho inline. */
-  inline: { text: string; marker: string | null } | null;
+  /** Documento completo e onde foi salvo. Fora do item/structuredContent: só vira saída (truncada) no despacho inline. */
+  inline: { document: string; savedPath: string } | null;
 }
 
 function errorItem(url: string, mode: Mode, err: unknown): Converted {
@@ -147,12 +152,13 @@ export async function handleBatch(input: BatchInput, deps: BatchDeps = {}): Prom
       try {
         savedPath = await saveOnce(page.document, page.url);
       } catch (saveErr) {
-        throw new Error(`Convertida, mas não foi possível salvar o arquivo: ${errorMessage(saveErr)}`);
+        console.error("[web2md] não foi possível salvar a conversão do lote:", saveErr);
+        return errorItem(url, input.mode, SAVE_FAILED_MESSAGE);
       }
 
       return {
         // Documento completo, nunca page.text (que carrega o marcador de start_index, inexistente no lote).
-        inline: truncateInline(page.document, input.max_chars, savedPath),
+        inline: { document: page.document, savedPath },
         item: {
           url,
           final_url: page.url,
@@ -212,10 +218,19 @@ export async function handleBatch(input: BatchInput, deps: BatchDeps = {}): Prom
   const inlineSlugs = new Set<string>();
   const inlineDocs: InlineDoc[] = [];
   if (dispatch === "inline") {
+    const chosen: Converted[] = [];
     for (const c of converted) {
       if (c.item.status !== "ok" || c.inline === null || inlineSlugs.has(c.item.slug)) continue;
       inlineSlugs.add(c.item.slug);
-      inlineDocs.push({ slug: c.item.slug, url: c.item.url, text: c.inline.text, marker: c.inline.marker });
+      chosen.push(c);
+    }
+    // Orçamento total de texto inline: max_chars vale por documento, mas a soma nunca passa de
+    // MAX_BATCH_INLINE_CHARS (senão 20 arquivos x 500.000 caracteres inundariam o contexto do modelo).
+    const perDoc = Math.max(1, Math.min(input.max_chars, Math.floor(MAX_BATCH_INLINE_CHARS / Math.max(1, chosen.length))));
+    for (const c of chosen) {
+      const { document, savedPath } = c.inline!;
+      const { text, marker } = truncateInline(document, perDoc, savedPath);
+      inlineDocs.push({ slug: c.item.slug, url: c.item.url, text, marker });
     }
   }
 
