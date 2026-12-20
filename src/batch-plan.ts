@@ -1,7 +1,7 @@
 /** Planejamento do lote (v1.2): funções puras, sem I/O. */
 import { basename } from "node:path";
 import type { BatchDispatch, BatchGroup, BatchItem, BatchStructured, InlineDoc } from "./batch-types.js";
-import { cleanPath, newNonce, quoteBlock, quoteInline, UNTRUSTED_NOTICE, wrapUntrusted } from "./untrusted.js";
+import { cleanPath, newNonce, quoteBlock, quoteInline, untrustedNotice, wrapUntrusted } from "./untrusted.js";
 
 export function slugFromFileName(fileName: string): string {
   return basename(fileName).replace(/\.md$/, "");
@@ -86,7 +86,7 @@ function renderInline(result: BatchStructured, inlineDocs: InlineDoc[], nonce: s
   const head = [`Lote concluído: ${result.succeeded} de ${result.total} URLs convertidas (conteúdo inline abaixo).`];
   const failures = failureLines(result.items);
   if (failures.length > 0) head.push("", "URLs que falharam:", ...failures);
-  head.push("", UNTRUSTED_NOTICE, DATA_FIELDS_NOTE);
+  head.push("", untrustedNotice(nonce), DATA_FIELDS_NOTE);
   const docs = inlineDocs.map((doc, i) => {
     const header = `Documento ${i + 1} de ${inlineDocs.length} — arquivo: ${quoteInline(doc.slug)} — fonte: ${quoteInline(doc.url)}`;
     const marker = doc.marker ? `\n${doc.marker}` : "";

@@ -35,41 +35,75 @@ const NO_DEPTH = new Set([
   "option", "optgroup", "rt", "rp", "html", "head", "body",
 ]);
 
-// Conteúdo "texto cru": o que está dentro não é marcação.
+// Conteúdo "texto cru": o que está dentro não é marcação (só FORA de <svg>/<math>; ver prescanHtml).
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noembed", "noframes", "plaintext"]);
 
+// Raízes de conteúdo estrangeiro: dentro delas <title>, <style> e <script> são parseados como marcação comum.
+const FOREIGN_ROOTS = new Set(["svg", "math"]);
+
+// Tag de abertura com cara de elemento dentro de um trecho pulado como texto cru.
+const RAW_TAG_LIKE = /<[a-zA-Z]/g;
+
+/**
+ * Fator de folga para as "tags" encontradas dentro de texto cru (ex.: HTML em strings de <script>): contam no
+ * limite de elementos com peso reduzido para não rejeitar páginas legítimas, mas impedem que um trecho que o
+ * pré-scan julgou ser texto cru (e que o parser trata como marcação) esconda um volume ilimitado de elementos.
+ */
+const RAW_TAG_WEIGHT = 0.5;
+
 const TAG_SOURCE = "<(!--|/?([a-zA-Z][^\\s/>]*))";
+
+function countRawTags(html: string, from: number, to: number): number {
+  const re = new RegExp(RAW_TAG_LIKE.source, "g");
+  re.lastIndex = from;
+  let n = 0;
+  while (re.exec(html) !== null && re.lastIndex <= to) n++;
+  return n;
+}
 
 /**
  * Pré-checagem BARATA (um scan linear por regex, sem parse): rejeita HTML com elementos demais ou
  * aninhamento absurdo antes de entregá-lo ao jsdom. A profundidade aqui é aproximada, então o corte só
  * vale acima de maxDepth x PRESCAN_DEPTH_FACTOR; o corte exato é feito depois do parse (assertDomWithinLimits).
+ *
+ * Erra sempre para o lado de contar A MAIS: dentro de <svg>/<math> nada é pulado como texto cru (lá <title>,
+ * <style> e <script> contêm marcação de verdade), um elemento de texto cru sem fechamento não encerra o scan e
+ * as tags dentro de trechos pulados ainda contam (com peso reduzido) no limite de elementos.
  */
 export function prescanHtml(html: string, limits: Pick<ConversionLimits, "maxNodes" | "maxDepth">): void {
   const depthCap = limits.maxDepth * PRESCAN_DEPTH_FACTOR;
   const re = new RegExp(TAG_SOURCE, "g");
   let elements = 0;
+  let rawTags = 0;
   let depth = 0;
+  let foreign = 0;
+  const tooMany = () => elements + rawTags * RAW_TAG_WEIGHT > limits.maxNodes;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
     if (m[1] === "!--") {
       const end = html.indexOf("-->", m.index + 4);
-      if (end === -1) break;
+      if (end === -1) break; // o resto é comentário também para o parser
       re.lastIndex = end + 3;
       continue;
     }
     const closing = m[1]!.charCodeAt(0) === 47; // "/"
     const name = m[2]!.toLowerCase();
     if (closing) {
+      if (FOREIGN_ROOTS.has(name) && foreign > 0) foreign--;
       if (!NO_DEPTH.has(name) && depth > 0) depth--;
       continue;
     }
-    if (++elements > limits.maxNodes) throw conversionErrors.tooManyNodes(limits.maxNodes);
-    if (RAW_TEXT.has(name)) {
+    ++elements;
+    if (tooMany()) throw conversionErrors.tooManyNodes(limits.maxNodes);
+    if (FOREIGN_ROOTS.has(name)) foreign++;
+    if (RAW_TEXT.has(name) && foreign === 0) {
       const close = new RegExp(`</${name}[\\s/>]`, "ig");
       close.lastIndex = re.lastIndex;
       const c = close.exec(html);
-      if (!c) break;
+      // Sem fechamento: continua escaneando normalmente (conta a mais, nunca a menos).
+      if (!c) continue;
+      rawTags += countRawTags(html, re.lastIndex, c.index);
+      if (tooMany()) throw conversionErrors.tooManyNodes(limits.maxNodes);
       re.lastIndex = c.index; // o fechamento é processado normalmente
       continue;
     }

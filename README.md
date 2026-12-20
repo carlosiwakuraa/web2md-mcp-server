@@ -408,9 +408,11 @@ Limites: o envelope e o aviso são sinais para o modelo, não uma barreira técn
 Passo a passo para mantenedores (a versão fica em `package.json`, `manifest.json`, `server.json` — em dois campos — e `SERVER_VERSION` em `src/constants.ts`):
 
 1. Atualize a versão nesses lugares, rode `npm install --package-lock-only` e confira `npm run build && npm test`.
-2. Abra um PR e faça o merge na `master`. **Não é preciso criar a tag à mão:** o workflow `.github/workflows/release.yml` roda a cada push na `master` (e no `workflow_dispatch`, que só publica se executado na `master`) e, se a tag `v<versão>` ainda não existe, executa 4 jobs com privilégios mínimos:
+2. Abra um PR e faça o merge na `master`. **Não é preciso criar a tag à mão:** o workflow `.github/workflows/release.yml` roda a cada push na `master` (e no `workflow_dispatch`, que só publica se executado na `master`) e, se a tag `v<versão>` ainda não existe, executa 6 jobs com privilégios mínimos:
    - `detect`: lê a versão, confere que ela é a mesma em todos os arquivos e vê se a tag já existe. Se existir (merge sem bump de versão), o workflow termina aqui.
-   - `build`: sem segredos e com `GITHUB_TOKEN` somente leitura. Roda `npm ci --ignore-scripts`, build e testes, gera o tarball (`npm pack`), o `web2md.mcpb` e o `SHA256SUMS`, cria attestations de provenance (tarball e `.mcpb`) e envia tudo como artefato.
+   - `test`: sem segredos e com `GITHUB_TOKEN` somente leitura. Roda `npm ci --ignore-scripts`, build e testes num runner separado, que não gera artefatos.
+   - `build`: sem segredos, com `GITHUB_TOKEN` somente leitura e **sem** `id-token`. A partir de um checkout limpo, roda `npm ci --ignore-scripts` e o build, gera o tarball (`npm pack`), o `web2md.mcpb` e o `SHA256SUMS` e envia tudo como artefato. Nenhuma dependência executada aqui consegue pedir um token OIDC.
+   - `attest`: o único job com `id-token`/`attestations`. Não faz checkout nem instala dependências: só baixa os artefatos, confere o `SHA256SUMS` e cria as attestations de provenance (tarball e `.mcpb`).
    - `publish`: usa o environment `npm-release` (precisa da aprovação de um revisor) e publica no npm, com `--provenance`, o tarball exato gerado no `build`, sem rodar scripts. Só este passo recebe o `NPM_TOKEN`. Se a versão já está no npm, o publish é pulado.
    - `release`: cria a tag e o GitHub Release com o tarball, o `web2md.mcpb` e o `SHA256SUMS`. Se a Release já existe, apenas reenvia os arquivos.
 3. Se algum job falhar, rode "Re-run" (ou `workflow_dispatch` na `master`): o publish é pulado quando a versão já está no npm e o release é idempotente.

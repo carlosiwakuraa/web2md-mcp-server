@@ -6,7 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { BATCH_CONCURRENCY, BATCH_DEADLINE_MS, BATCH_TOOL_NAME, DEFAULT_FILES_PER_AGENT, DEFAULT_INLINE_MAX_FILES, MAX_BATCH_URLS, OUTPUT_DIR_ENV, SERVER_NAME, SERVER_VERSION, TOOL_NAME } from "./constants.js";
 import { handleBatch } from "./batch.js";
-import { Web2mdError } from "./errors.js";
+import { UNEXPECTED_ERROR_MESSAGE, Web2mdError } from "./errors.js";
 import { saveConversion } from "./output.js";
 import { conversionMode, runPipeline, urlFragment, type PipelineResult } from "./pipeline.js";
 import { BatchInputSchema, BatchOutputSchema } from "./schemas/batch-input.js";
@@ -180,8 +180,7 @@ export async function handleFetchMarkdown(input: ToolInput): Promise<CallToolRes
   }
 }
 
-/** Mensagem devolvida ao modelo para qualquer erro que não seja Web2mdError. */
-export const UNEXPECTED_ERROR_MESSAGE = "Erro interno inesperado; veja o log do servidor";
+export { UNEXPECTED_ERROR_MESSAGE };
 
 export function errorResult(err: unknown): CallToolResult {
   if (err instanceof Web2mdError) {

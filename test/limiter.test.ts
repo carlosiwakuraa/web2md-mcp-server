@@ -66,3 +66,32 @@ describe("createLimiter", () => {
     (await r3p)();
   });
 });
+
+describe("runPipeline: teto global de requisições", () => {
+  const input = { url: "http://127.0.0.1:9/", mode: "article", max_chars: 1000, start_index: 0, include_links: true, return_content: true } as const;
+
+  it("com as vagas e a fila cheias, falha na hora com 'servidor ocupado' sem buscar nada", async () => {
+    const { runPipeline } = await import("../src/pipeline.js");
+    const limiter = createLimiter(1, 0);
+    const release = await limiter.acquire();
+    let fetched = false;
+    const fetchImpl = (async () => {
+      fetched = true;
+      throw new Error("não deveria buscar");
+    }) as unknown as typeof fetch;
+    await expect(runPipeline(input as never, { fetchImpl }, { requestLimiter: limiter })).rejects.toThrow(/Servidor ocupado/);
+    expect(fetched).toBe(false);
+    release();
+    expect(limiter.active).toBe(0);
+  });
+
+  it("libera a vaga mesmo quando a requisição falha", async () => {
+    const { runPipeline } = await import("../src/pipeline.js");
+    const limiter = createLimiter(1, 0);
+    const fetchImpl = (async () => {
+      throw new Error("falha de rede");
+    }) as unknown as typeof fetch;
+    await expect(runPipeline(input as never, { fetchImpl }, { requestLimiter: limiter })).rejects.toThrow();
+    expect(limiter.active).toBe(0);
+  });
+});

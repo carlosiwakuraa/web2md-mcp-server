@@ -25,6 +25,20 @@ export class Web2mdError extends Error {
   }
 }
 
+/** Mensagem devolvida ao modelo para qualquer erro que não seja Web2mdError (o detalhe vai só para o stderr). */
+export const UNEXPECTED_ERROR_MESSAGE = "Erro interno inesperado; veja o log do servidor";
+
+/**
+ * Texto seguro para devolver ao cliente MCP: a mensagem de um Web2mdError (já redigida para o modelo)
+ * ou, para qualquer outro erro, uma mensagem genérica; o detalhe original fica só no stderr porque pode
+ * conter caminhos absolutos, credenciais de proxy ou outros dados internos.
+ */
+export function clientErrorMessage(err: unknown, context = "erro inesperado"): string {
+  if (err instanceof Web2mdError) return err.message;
+  console.error(`[web2md] ${context}:`, err);
+  return UNEXPECTED_ERROR_MESSAGE;
+}
+
 /** Chaves de query cujo valor é mascarado nas mensagens (comparação sem diferenciar maiúsculas). */
 const SENSITIVE_QUERY_KEYS = new Set([
   "token",

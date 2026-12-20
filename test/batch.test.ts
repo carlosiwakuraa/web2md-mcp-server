@@ -2,7 +2,9 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handleBatch } from "../src/batch.js";
+import { SAVE_FAILED_MESSAGE, handleBatch } from "../src/batch.js";
+import { MAX_BATCH_INLINE_CHARS } from "../src/constants.js";
+import { UNEXPECTED_ERROR_MESSAGE, Web2mdError } from "../src/errors.js";
 import { saveConversion } from "../src/output.js";
 import { runPipeline } from "../src/pipeline.js";
 import type { BatchStructured, PipelineResult } from "../src/batch-types.js";
@@ -99,7 +101,7 @@ describe("handleBatch", () => {
 
   it("isola falhas: uma URL falha, as outras convertem e isError é false", async () => {
     const run = async (input: ToolInput) => {
-      if (input.url === u(2)) throw new Error("Erro HTTP 404 ao buscar a página");
+      if (input.url === u(2)) throw new Web2mdError("HTTP_ERROR", "Erro HTTP 404 ao buscar a página");
       return fakePage(input.url);
     };
     const result = await handleBatch(makeInput([u(1), u(2), u(3)]), { run, save: fakeSave });
@@ -220,6 +222,25 @@ describe("handleBatch", () => {
     expect(without.objective).toBeNull();
   });
 
+  it("erro inesperado (não Web2mdError) não vaza detalhes internos ao cliente; Web2mdError passa", async () => {
+    const leaky = "ENOENT: open '/home/alice/.secret/x' proxy=http://u:p@proxy:8080";
+    const run = async (input: ToolInput) => {
+      if (input.url === u(1)) throw new Error(leaky);
+      throw new Web2mdError("HTTP_ERROR", "HTTP 404 em exemplo");
+    };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const result = await handleBatch(makeInput([u(1), u(2)]), { run, save: fakeSave });
+      const s = structuredOf(result);
+      expect(s.items[0]!.error).toBe(UNEXPECTED_ERROR_MESSAGE);
+      expect(s.items[1]!.error).toBe("HTTP 404 em exemplo");
+      expect(textOf(result)).not.toContain("/home/alice");
+      expect(JSON.stringify(s)).not.toContain("u:p@");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("falha ao salvar vira item error (sem saved_path nem texto) e não derruba o lote", async () => {
     const save = async (_doc: string, pageUrl: string) => {
       if (pageUrl === u(2)) throw new Error("disco cheio");
@@ -235,7 +256,9 @@ describe("handleBatch", () => {
     expect(s.succeeded).toBe(3);
     expect(s.failed).toBe(1);
     expect(s.items[1]!.status).toBe("error");
-    expect(s.items[1]!.error).toBe("Convertida, mas não foi possível salvar o arquivo: disco cheio");
+    // O detalhe do sistema de arquivos não vaza para o cliente (só para o stderr).
+    expect(s.items[1]!.error).toBe(SAVE_FAILED_MESSAGE);
+    expect(textOf(result)).not.toContain("disco cheio");
     expect(s.items[1]!.saved_path).toBeNull();
     // 3 arquivos ok com inline_max_files 3: inline, sem o texto do item que falhou ao salvar
     expect(s.dispatch).toBe("inline");
@@ -249,8 +272,24 @@ describe("handleBatch", () => {
     };
     const result = await handleBatch(makeInput([u(1)]), { run: okRun, save });
     expect(result.isError).toBe(true);
-    expect(structuredOf(result).items[0]!.error).toContain("sem permissão");
+    expect(structuredOf(result).items[0]!.error).toBe(SAVE_FAILED_MESSAGE);
+    expect(JSON.stringify(result)).not.toContain("sem permissão");
     expect(JSON.stringify(result)).not.toContain(SECRET);
+  });
+
+  it("inline respeita o orçamento total de caracteres do lote (max_chars é por documento)", async () => {
+    const run = async (input: ToolInput): Promise<PipelineResult> => ({
+      ...fakePage(input.url),
+      document: "y".repeat(600_000),
+    });
+    const urls = [1, 2, 3, 4, 5].map(u);
+    const result = await handleBatch(makeInput(urls, { max_chars: 500_000, inline_max_files: 5 }), { run, save: fakeSave });
+    expect(structuredOf(result).dispatch).toBe("inline");
+    const text = textOf(result);
+    const ys = (text.match(/y/g) ?? []).length;
+    expect(ys).toBeLessThanOrEqual(MAX_BATCH_INLINE_CHARS);
+    expect(ys).toBe(5 * Math.floor(MAX_BATCH_INLINE_CHARS / 5));
+    expect(text).toContain("[Conteúdo truncado: exibidos 200000 de 600000 caracteres.");
   });
 
   it("inline trunca o documento completo com marcador para o saved_path, sem start_index", async () => {
