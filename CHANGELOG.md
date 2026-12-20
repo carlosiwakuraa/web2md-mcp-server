@@ -2,7 +2,7 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
-## [Não lançado]
+## v1.5.0
 
 - **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](README.md#trazer-ou-não-o-conteúdo-ao-contexto)).
 

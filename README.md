@@ -26,21 +26,21 @@ Requer Node 20.18.1 ou superior (o bundle .mcpb usa o Node embutido no Claude De
 Recomendado, com **versão fixa**:
 
 ```bash
-claude mcp add web2md -- npx -y @carlosiwakura/web2md-mcp-server@1.4.0
+claude mcp add web2md -- npx -y @carlosiwakura/web2md-mcp-server@1.5.0
 ```
 
-A versão fixa dá reprodutibilidade (todo início roda o mesmo código) e deixa a atualização sob o seu controle. Troque `1.4.0` pela versão desejada para atualizar. Sem versão (`npx -y @carlosiwakura/web2md-mcp-server`), cada início executa a última versão publicada, com dependências transitivas resolvidas na hora; é a alternativa se você prefere acompanhar as atualizações automaticamente.
+A versão fixa dá reprodutibilidade (todo início roda o mesmo código) e deixa a atualização sob o seu controle. Troque `1.5.0` pela versão desejada para atualizar. Sem versão (`npx -y @carlosiwakura/web2md-mcp-server`), cada início executa a última versão publicada, com dependências transitivas resolvidas na hora; é a alternativa se você prefere acompanhar as atualizações automaticamente.
 
 ### Claude Desktop e VS Code com npx
 
-Sem o bundle, adicione o servidor na configuração. Use a mesma versão fixa (troque `1.4.0` pela versão desejada). No Claude Desktop, em `claude_desktop_config.json`:
+Sem o bundle, adicione o servidor na configuração. Use a mesma versão fixa (troque `1.5.0` pela versão desejada). No Claude Desktop, em `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "web2md": {
       "command": "npx",
-      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.4.0"]
+      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.5.0"]
     }
   }
 }
@@ -54,7 +54,7 @@ No VS Code, em `.vscode/mcp.json` (a chave raiz é `servers`):
     "web2md": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.4.0"]
+      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.5.0"]
     }
   }
 }
@@ -65,7 +65,7 @@ No VS Code, em `.vscode/mcp.json` (a chave raiz é `servers`):
 - **Pacote npm.** Confira o hash de integridade publicado e as assinaturas do registro (pacotes publicados pelo workflow de release trazem provenance):
 
   ```bash
-  npm view @carlosiwakura/web2md-mcp-server@1.4.0 dist.integrity
+  npm view @carlosiwakura/web2md-mcp-server@1.5.0 dist.integrity
   npm audit signatures   # num projeto que tenha o pacote instalado
   ```
 
