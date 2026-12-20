@@ -25,6 +25,10 @@ export interface ToolInput {
   fragment?: string;
   /** Uso do cache local de respostas (padrão "use"). */
   cache?: CacheMode;
+  /** Busca dentro da página: devolve só os trechos mais relevantes (ver stages/search.ts). */
+  query?: string;
+  /** Máximo de trechos devolvidos com `query` (padrão 3). */
+  max_results?: number;
 }
 
 /** Política do cache local por chamada: "use" (padrão), "refresh" (sempre revalida) ou "bypass" (nem lê nem grava). */

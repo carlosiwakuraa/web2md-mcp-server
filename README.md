@@ -205,10 +205,12 @@ Na regra de domínio (URL reescrita com fallback para a original), o fallback s�
 | `start_index` | inteiro ≥ 0 | `0` | Posição do documento onde a resposta começa, para paginar. Não se aplica ao `outline`. |
 | `include_links` | booleano | `false` | Anexa a seção `## Links da página` com os links do conteúdo. Só entram links `http`, `https`, `mailto` e `tel`; outros esquemas (`javascript:`, `data:`, `file:` etc.) são descartados e o texto é mantido. |
 | `section` | string | — | Devolve só uma seção do documento: slug, texto ou id do heading. Sem ele, o `#fragmento` da URL é usado se casar com um heading. Veja [Outline e seções](#outline-e-seções). |
+| `query` | string (1–500) | — | Busca dentro da página: devolve só os trechos mais relevantes para os termos, em vez do documento inteiro. Veja [Busca dentro da página](#busca-dentro-da-página-query). |
+| `max_results` | inteiro (1–10) | `3` | Com `query`, quantos trechos devolver, em ordem de relevância. |
 | `return_content` | booleano | `true` | `false` salva o `.md` em disco e devolve só metadados (url, título, tamanho, caminho), sem conteúdo no contexto. O modelo decide pelo pedido, sem você citar o parâmetro: veja [Trazer ou não o conteúdo ao contexto](#trazer-ou-não-o-conteúdo-ao-contexto). |
 | `cache` | `"use"` \| `"refresh"` \| `"bypass"` | `"use"` | Cache local da resposta HTTP. `refresh` sempre revalida com o servidor; `bypass` ignora o cache e não grava. Veja [Cache local](#cache-local). |
 
-Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated, cache }` (`section` e `headings` são `null` fora de `section`/`outline`; `cache` diz se a resposta HTTP veio do cache local).
+Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated, matches, cache }` (`section` e `headings` são `null` fora de `section`/`outline`; `matches` é `null` sem `query`; `cache` diz se a resposta HTTP veio do cache local).
 
 **Formato do texto da resposta** (com `return_content=true`): uma linha de aviso, o conteúdo da página dentro de um envelope delimitado e, se houver paginação, o marcador do servidor fora dele:
 
@@ -302,7 +304,29 @@ Regras de `section`:
 
 O arquivo salvo continua sendo sempre o documento completo. `outline` grava no mesmo arquivo do modo `article` (mesma URL, mesmo conteúdo), então não há colisão nem arquivo extra.
 
-A tool de lote não tem `outline` nem `section`: ela trabalha com documentos inteiros (e descarta o `#fragmento` das URLs). Para índice ou seção de várias páginas, chame a tool de URL única para cada uma.
+### Busca dentro da página (`query`)
+
+Quando a pergunta é específica ("como configurar o proxy?") e a página é longa, `query` acerta os trechos relevantes numa chamada só, sem passar pelo outline e sem ler o documento inteiro.
+
+- **Trechos**: o documento convertido é dividido em cada heading até o próximo heading de **qualquer** nível (diferente de `section`, as subseções não entram, para os trechos ficarem pequenos). O texto antes do primeiro heading é um trecho. Página sem headings vira blocos de parágrafos de até ~1.500 caracteres; um bloco de código cercado nunca é quebrado.
+- **Ranqueamento**: BM25 (k1 = 1,2, b = 0,75) sobre palavras e números, sem diferenciar maiúsculas nem acentos e ignorando stopwords comuns em português e inglês. Termos no texto do heading pesam 3 vezes mais, e os dos headings ancestrais também contam.
+- **Resposta**: os `max_results` melhores trechos (padrão 3, máximo 10), em ordem de relevância, dentro do envelope de conteúdo não confiável, depois do frontmatter. Cada trecho vem com o Markdown original, precedido de uma linha com o caminho de headings e o offset:
+
+  ```
+  [Resultado 1 de 3: Instalação > npm — offset 1790–2380]
+
+  ### npm
+  …
+  ```
+
+  O caminho omite o H1 quando ele é único (o título da página). O `structuredContent` traz `matches` (`{ slug, heading, level, path, score, start, end, chars }`), com offsets no documento completo salvo, como no outline. Trechos sem heading têm `slug: null` e `level: 0`.
+- **`max_chars`**: o texto nunca passa dele. Se os trechos não couberem, vêm menos trechos e um aviso do servidor fora do envelope; se nem o primeiro couber, ele é cortado numa quebra de linha (fechando o bloco de código aberto) e o aviso indica como lê-lo inteiro.
+- **Sem resultado** (nenhum trecho com os termos): não é erro. A resposta lista os primeiros headings e um aviso sugere `mode="outline"` ou outros termos; `matches` vem vazio.
+- **Combinações**: com `section`, a busca fica restrita àquela seção (o frontmatter ganha `section` e `section_slug`). `query` com `mode="outline"` ou com `start_index > 0` é erro de validação: a busca não é paginada. O `#fragmento` da URL não restringe a busca.
+
+O arquivo salvo continua sendo o documento completo.
+
+A tool de lote não tem `outline`, `section` nem `query`: ela trabalha com documentos inteiros (e descarta o `#fragmento` das URLs). Para índice ou seção de várias páginas, chame a tool de URL única para cada uma.
 
 ## Conversão em lote (v1.2.0)
 

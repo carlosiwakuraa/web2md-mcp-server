@@ -1,4 +1,5 @@
 import { MAX_CONCURRENT_REQUESTS, MAX_QUEUED_REQUESTS } from "./constants.js";
+import { errors } from "./errors.js";
 import { createLimiter, LimiterError, type Limiter } from "./limiter.js";
 import { withCacheOptions } from "./stages/cache.js";
 import { fetchPage } from "./stages/fetch.js";
@@ -13,6 +14,13 @@ import {
 } from "./stages/outline.js";
 import { firstH1, paginate, renderDocument } from "./stages/postprocess.js";
 import type { CacheStatus, FetchOptions, Frontmatter, Mode, PageSlice, ToolInput, ToolMode } from "./types.js";
+import {
+  DEFAULT_MAX_RESULTS,
+  QUERY_WITH_OUTLINE_MESSAGE,
+  QUERY_WITH_START_INDEX_MESSAGE,
+  searchDocument,
+  type SearchMatch,
+} from "./stages/search.js";
 import { conversionErrors } from "./worker/conversion-errors.js";
 import { convertHtmlInWorker, postProcessInWorker, type ConvertInWorkerOptions } from "./worker/client.js";
 
@@ -46,6 +54,10 @@ export type PipelineResult = PageSlice & {
   headings_truncated: boolean;
   /** Como a resposta HTTP foi obtida (cache local de respostas). */
   cache: CacheStatus;
+  /** Trechos devolvidos pela busca (parâmetro query), ou null/ausente sem query. */
+  matches?: SearchMatch[] | null;
+  /** Aviso do servidor sobre a busca (sem resultados, resultados omitidos), que vai FORA do envelope. */
+  search_notice?: string;
 };
 
 /**
@@ -61,6 +73,16 @@ const MIN_OUTLINE_BODY_CHARS = 250;
 /** Modo de conversão efetivo: "outline" converte como "article" (e compartilha o arquivo salvo dele). */
 export function conversionMode(mode: ToolMode): Mode {
   return mode === "outline" ? "article" : mode;
+}
+
+/** query não combina com mode="outline" nem com paginação (start_index > 0). */
+export function assertSearchCombination(input: Pick<ToolInput, "mode" | "start_index">): void {
+  if (input.mode === "outline") {
+    throw errors.invalidArgument(QUERY_WITH_OUTLINE_MESSAGE);
+  }
+  if (input.start_index > 0) {
+    throw errors.invalidArgument(QUERY_WITH_START_INDEX_MESSAGE);
+  }
 }
 
 /** Fragmento (`#x`) da URL, sem o `#`, ou undefined. */
@@ -103,6 +125,8 @@ export async function runPipeline(
   fetchOpts?: FetchOptions,
   runOpts: RunOptions = {},
 ): Promise<PipelineResult> {
+  // Validação de combinações antes de qualquer requisição (erro claro, sem gastar rede).
+  if (input.query !== undefined) assertSearchCombination(input);
   const limiter = runOpts.requestLimiter ?? defaultRequestLimiter;
   let release: () => void;
   try {
@@ -129,9 +153,10 @@ async function runPipelineUnlimited(
   // Seção: `section` é estrito (erro se não casar); o fragmento da URL é leniente (ignorado se não casar,
   // e não vale no modo outline, que quer o índice inteiro). Os headings são listados no worker.
   const outline = input.mode === "outline";
-  const wantHeadings = outline || input.section !== undefined || input.fragment !== undefined;
   // Em hit do cache, fetched_at é o momento em que a página foi de fato obtida do servidor.
   const fetchedAt = formatLocalIso(fetched.fetchedAt === undefined ? new Date() : new Date(fetched.fetchedAt));
+  const search = input.query !== undefined;
+  const wantHeadings = outline || search || input.section !== undefined || input.fragment !== undefined;
 
   let fm: Frontmatter;
   let body: string;
@@ -185,7 +210,7 @@ async function runPipelineUnlimited(
   let target: HeadingInfo | undefined;
   if (wantHeadings) {
     if (input.section !== undefined) target = resolveSection(headings, input.section);
-    else if (!outline && input.fragment !== undefined) target = matchFragment(headings, input.fragment);
+    else if (!outline && !search && input.fragment !== undefined) target = matchFragment(headings, input.fragment);
   }
   // Offsets públicos são do documento completo: o corpo vem depois do frontmatter.
   const base = document.length - body.length;
@@ -219,6 +244,30 @@ async function runPipelineUnlimited(
       section: target ? toEntry(shiftHeadings([target], base)[0]!) : null,
       headings: listed.slice(0, MAX_STRUCTURED_HEADINGS).map(toEntry),
       headings_truncated: headingsTruncated,
+    };
+  }
+
+  if (search) {
+    // Busca: os melhores trechos (de toda a página ou só da seção pedida), limitados por max_chars.
+    // O arquivo salvo continua sendo o documento completo; offsets dos matches são do documento completo.
+    const found = searchDocument(body, headings, {
+      query: input.query!,
+      maxResults: input.max_results ?? DEFAULT_MAX_RESULTS,
+      maxChars: input.max_chars,
+      base,
+      prefix: renderDocument({ ...fm, ...sectionFm }, ""),
+      within: target,
+    });
+    return {
+      ...common,
+      text: found.text,
+      total_chars: document.length,
+      next_start_index: null,
+      section: target ? toEntry(shiftHeadings([target], base)[0]!) : null,
+      headings: null,
+      headings_truncated: false,
+      matches: found.matches,
+      search_notice: found.notice,
     };
   }
 

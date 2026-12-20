@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { DEFAULT_MAX_CHARS, MAX_URL_LENGTH } from "../constants.js";
+import { DEFAULT_MAX_RESULTS, MAX_MAX_RESULTS } from "../stages/search.js";
 
 export const MIN_MAX_CHARS = 100;
 export const MAX_MAX_CHARS = 500_000;
@@ -71,8 +72,28 @@ export const InputSchema = z
         'Se true (padrão), devolve o Markdown completo no contexto do modelo com paginação via max_chars/start_index. Se false, salva o arquivo em disco e devolve apenas metadados (url, título, tamanho, caminho) — útil para fetch em lote ou quando o conteúdo será lido depois por uma ferramenta de arquivo. Use false quando o usuário só pedir para salvar, baixar ou exportar a página, sem perguntar nada sobre o conteúdo.',
       ),
     cache: CacheModeSchema,
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe(
+        'Busca dentro da página: em vez do documento inteiro, devolve só os trechos mais relevantes para estes termos (cada heading até o próximo; ranqueamento BM25, sem diferenciar caixa/acentos, com peso extra para o texto do heading). Cada trecho vem precedido do caminho de headings (ex.: "Instalação > npm"). Use para uma pergunta específica sobre uma página longa. Com section, busca só dentro da seção. Não combina com mode="outline" nem com start_index > 0.',
+      ),
+    max_results: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_MAX_RESULTS)
+      .default(DEFAULT_MAX_RESULTS)
+      .describe(
+        `Com query: máximo de trechos devolvidos (1–${MAX_MAX_RESULTS}, padrão ${DEFAULT_MAX_RESULTS}), em ordem de relevância. Se não couberem em max_chars, vêm menos trechos, com um aviso. Ignorado sem query.`,
+      ),
   })
   .strict();
+// As combinações inválidas de query (com outline ou start_index > 0) são checadas em runPipeline, antes de
+// qualquer requisição (assertSearchCombination): um refine aqui impediria .pick()/.omit() neste schema.
 
 /** Heading/seção no structuredContent. Offsets em caracteres do documento completo salvo (frontmatter incluído). */
 export const HeadingSchema = z.object({
@@ -111,6 +132,21 @@ export const OutputSchema = z.object({
   headings_truncated: z
     .boolean()
     .describe("true se headings foi cortada em 500 itens (a página tem mais headings do que os listados); false caso contrário."),
+  matches: z
+    .array(
+      z.object({
+        slug: z.string().nullable().describe("Slug do heading do trecho (use em section), ou null para trechos sem heading."),
+        heading: z.string().describe("Texto do heading do trecho (ou um rótulo entre parênteses, para trechos sem heading)."),
+        level: z.number().int().describe("Nível do heading (1–6), ou 0 para trechos sem heading."),
+        path: z.array(z.string()).describe("Caminho de headings, do mais externo ao do trecho."),
+        score: z.number().describe("Relevância BM25 (maior é melhor)."),
+        start: z.number().int().describe("Offset inicial do trecho no documento completo (frontmatter incluído)."),
+        end: z.number().int().describe("Offset final (exclusivo) do trecho: até o próximo heading de qualquer nível."),
+        chars: z.number().int().describe("Tamanho do trecho (end - start)."),
+      }),
+    )
+    .nullable()
+    .describe("Com query (e return_content=true): trechos exibidos, em ordem de relevância (vazio se nada casou); null caso contrário."),
   next_start_index: z
     .number()
     .int()
