@@ -2,6 +2,10 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
+## v1.6.0 (em desenvolvimento)
+
+- **Conversões salvas como resources MCP:** os `.md` da pasta de saída aparecem em `resources/list` (template `web2md://saved/{name}`, mais recentes primeiro, com título, URL e data de conversão) e podem ser lidos com `resources/read` ou anexados direto no cliente, sem converter a página de novo. A leitura aceita só nomes no padrão dos arquivos gerados, recusa links simbólicos e arquivos grandes demais, e o cliente é avisado (`list_changed`) quando uma conversão nova é salva (ver [Resources](README.md#resources)).
+
 ## v1.5.0
 
 - **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](README.md#trazer-ou-não-o-conteúdo-ao-contexto)).
