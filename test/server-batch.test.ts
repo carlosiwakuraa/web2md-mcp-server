@@ -136,6 +136,9 @@ describe("tool de lote via stdio", () => {
     expect(batch.description).toContain("WEB2MD_UNTRUSTED_CONTENT");
     expect(batch.description).not.toContain("Não altera nada");
     expect(batch.description).toContain("a URL e a query são visíveis ao servidor remoto, e GETs podem ter efeitos colaterais");
+    expect(batch.description).toContain("QUANDO TRAZER O CONTEÚDO AO CONTEXTO (return_content)");
+    expect(batch.description).toContain("Na dúvida, use true.");
+    expect(batch.inputSchema.properties.return_content.description).toContain("só pedir para salvar, baixar ou exportar");
     expect(batch.inputSchema.required).toEqual(["urls"]);
     expect(batch.inputSchema.properties.urls.maxItems).toBe(20);
     expect(Object.keys(batch.outputSchema.properties).sort()).toEqual(

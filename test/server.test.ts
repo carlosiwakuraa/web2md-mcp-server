@@ -187,6 +187,11 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
     expect(input.required).toEqual(["url"]);
     expect(tool.description).toContain("outline");
     expect(tool.description).toContain("section");
+    // Regra de intenção: o modelo decide return_content pelo pedido, sem o usuário citar o parâmetro.
+    expect(tool.description).toContain("QUANDO TRAZER O CONTEÚDO AO CONTEXTO (return_content)");
+    expect(tool.description).toContain('"salva", "baixa"');
+    expect(tool.description).toContain("Na dúvida, use true.");
+    expect(input.properties.return_content.description).toContain("só pedir para salvar, baixar ou exportar");
     expect(input.properties.mode.default).toBe("article");
     expect(input.properties.max_chars.default).toBe(50000);
     expect(input.properties.start_index.default).toBe(0);

@@ -6,6 +6,10 @@ A tool exposta se chama `web2md_fetch_markdown`. Ela não altera o servidor remo
 
 Desde a v1.2.0 há também a tool `web2md_fetch_markdown_batch`, que converte várias URLs de uma vez (ver [Conversão em lote](#conversão-em-lote-v120)).
 
+## Novidades (próxima versão)
+
+- **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](#trazer-ou-não-o-conteúdo-ao-contexto)).
+
 ## Novidades da v1.4.0
 
 - **Grupos de abas:** abas de Docusaurus, VitePress, MkDocs Material e ARIA (`tablist`, como no Starlight) viram painéis em sequência, cada um precedido do rótulo em negrito (`**npm**`). As abas inativas, que vinham escondidas e se perdiam, agora entram na saída. O rótulo de linguagem solto do VitePress (`sh`, `js`) também deixou de aparecer.
@@ -233,6 +237,7 @@ Na regra de domínio (URL reescrita com fallback para a original), o fallback s�
 | `start_index` | inteiro ≥ 0 | `0` | Posição do documento onde a resposta começa, para paginar. Não se aplica ao `outline`. |
 | `include_links` | booleano | `false` | Anexa a seção `## Links da página` com os links do conteúdo. Só entram links `http`, `https`, `mailto` e `tel`; outros esquemas (`javascript:`, `data:`, `file:` etc.) são descartados e o texto é mantido. |
 | `section` | string | — | Devolve só uma seção do documento: slug, texto ou id do heading. Sem ele, o `#fragmento` da URL é usado se casar com um heading. Veja [Outline e seções](#outline-e-seções). |
+| `return_content` | booleano | `true` | `false` salva o `.md` em disco e devolve só metadados (url, título, tamanho, caminho), sem conteúdo no contexto. O modelo decide pelo pedido, sem você citar o parâmetro: veja [Trazer ou não o conteúdo ao contexto](#trazer-ou-não-o-conteúdo-ao-contexto). |
 
 Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated }` (`section` e `headings` são `null` fora de `section`/`outline`).
 
@@ -254,6 +259,20 @@ url: https://exemplo.com/pagina
 ```
 
 Com `return_content=false`, o resumo traz `url`, `title` e `section` entre aspas, em linha única e truncados em ~120 caracteres (são dados da página, não instruções).
+
+### Trazer ou não o conteúdo ao contexto
+
+Você não precisa citar `return_content` no pedido. As descrições das duas tools trazem uma regra de intenção, e o modelo escolhe o valor pelo que você pediu:
+
+| Pedido | `return_content` | O que volta ao contexto |
+|---|---|---|
+| "Salva essa página pra mim: https://exemplo.com/docs" | `false` | Só o caminho do `.md` e metadados |
+| "Baixa essa documentação em Markdown" | `false` | Só o caminho do `.md` e metadados |
+| "Converte essas 10 páginas e guarda os arquivos" (lote) | `false` | Só o manifesto |
+| "O que essa página fala sobre autenticação?" | `true` | O conteúdo da página |
+| "Salva e me faz um resumo" | `true` | O conteúdo da página (o arquivo é salvo de qualquer forma) |
+
+Na dúvida, o modelo usa `true`. É uma orientação ao modelo, não uma regra imposta pelo servidor: para ter certeza, ainda dá para pedir explicitamente ("não traga o conteúdo para a conversa"). Se quiser que salvar seja o comportamento habitual, deixe isso escrito nas instruções do projeto (por exemplo, no `CLAUDE.md`).
 
 ### Pasta de saída
 
