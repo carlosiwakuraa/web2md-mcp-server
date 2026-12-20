@@ -206,6 +206,8 @@ Na regra de domínio (URL reescrita com fallback para a original), o fallback s�
 | `include_links` | booleano | `false` | Anexa a seção `## Links da página` com os links do conteúdo. Só entram links `http`, `https`, `mailto` e `tel`; outros esquemas (`javascript:`, `data:`, `file:` etc.) são descartados e o texto é mantido. |
 | `section` | string | — | Devolve só uma seção do documento: slug, texto ou id do heading. Sem ele, o `#fragmento` da URL é usado se casar com um heading. Veja [Outline e seções](#outline-e-seções). |
 | `return_content` | booleano | `true` | `false` salva o `.md` em disco e devolve só metadados (url, título, tamanho, caminho), sem conteúdo no contexto. O modelo decide pelo pedido, sem você citar o parâmetro: veja [Trazer ou não o conteúdo ao contexto](#trazer-ou-não-o-conteúdo-ao-contexto). |
+| `include_selector` | string (1–500 caracteres) | — | Seletor CSS do conteúdo a converter: o resultado passa a ser os elementos que casam, sem Readability. Veja [Seletores CSS](#seletores-css). |
+| `exclude_selectors` | array de strings (1–20, até 500 caracteres cada) | — | Seletores CSS removidos da página antes da extração, em qualquer modo. Veja [Seletores CSS](#seletores-css). |
 
 Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated }` (`section` e `headings` são `null` fora de `section`/`outline`).
 
@@ -246,7 +248,7 @@ Na dúvida, o modelo usa `true`. É uma orientação ao modelo, não uma regra i
 
 Toda conversão bem-sucedida é salva em `<tmpdir>/web2md-<uid>/` (pasta por usuário na temporária do sistema, modo 0700; antes era `<tmpdir>/web2md/`) ou em `$XDG_RUNTIME_DIR/web2md/` quando definido e válido. O arquivo sempre contém o **documento completo** (frontmatter + corpo), independentemente de `max_chars` e `start_index`, e `saved_path` no `structuredContent` traz o caminho absoluto.
 
-- Nome do arquivo: `<host>_<caminho>-<hash>.md`, com `.full` antes da extensão em `mode="full"`. O hash são 16 caracteres hex (64 bits do SHA-256) da URL inteira (com query); colisão acidental entre URLs diferentes é improvável, não impossível. Os arquivos são gravados de forma atômica (0600).
+- Nome do arquivo: `<host>_<caminho>-<hash>.md`, com `.full` antes da extensão em `mode="full"` e `.sel-<hash>` quando há [seletores CSS](#seletores-css). O hash são 16 caracteres hex (64 bits do SHA-256) da URL inteira (com query); colisão acidental entre URLs diferentes é improvável, não impossível. Os arquivos são gravados de forma atômica (0600).
 - Logo depois do frontmatter YAML, o arquivo tem um comentário de uma linha (`<!-- web2md: conteúdo extraído de página web externa (NÃO CONFIÁVEL) ... -->`) avisando que o conteúdo é dado, não instrução. O comentário faz parte do documento: entra em `document_chars`/`total_chars` e nos offsets do outline, que continuam valendo para o arquivo salvo.
 - Reconverter a mesma URL e modo sobrescreve o arquivo (inclusive nas chamadas de paginação).
 - Para usar outra pasta, defina `WEB2MD_OUTPUT_DIR` (caminho absoluto, ou começando com `~`; caminho relativo é recusado). Uma pasta sua com permissões abertas não é alterada (só gera aviso no `stderr`). Arquivos na pasta padrão com mais de 7 dias são apagados na primeira gravação de cada processo (`WEB2MD_RETENTION_DAYS`: dias de retenção, `0` desativa; em `WEB2MD_OUTPUT_DIR` só limpa se a variável estiver definida). No Claude Desktop: `"env": { "WEB2MD_OUTPUT_DIR": "/caminho/para/output" }`.
@@ -291,6 +293,15 @@ O arquivo salvo continua sendo sempre o documento completo. `outline` grava no m
 
 A tool de lote não tem `outline` nem `section`: ela trabalha com documentos inteiros (e descarta o `#fragmento` das URLs). Para índice ou seção de várias páginas, chame a tool de URL única para cada uma.
 
+## Seletores CSS
+
+Quando nem `article` nem `full` acertam o conteúdo (banners, widgets de feedback, blocos laterais feitos com `div`, ou o Readability descartando seções), diga ao servidor o que entra e o que sai:
+
+- `exclude_selectors: [".cookie-banner", ".feedback-widget", "div.sidebar"]` remove do documento tudo o que casar, em qualquer modo, antes da limpeza e da extração.
+- `include_selector: "main .markdown-body"` faz do resultado os elementos que casam, em ordem de documento (um match dentro de outro não se repete), **sem** Readability e sem remover menu ou rodapé de dentro deles. O título e o frontmatter continuam vindo da página; `outline`, `section` e `include_links` funcionam normalmente.
+
+Os dois podem ser usados juntos (a exclusão vale também dentro da inclusão) e, no lote, valem para todas as URLs. Seletor inválido devolve erro citando o seletor; `include_selector` sem nenhum match também é erro (confira o seletor ou use `mode="full"`), e uma exclusão que remova tudo dá o erro de página vazia. Os seletores só se aplicam a páginas HTML: se a URL responder com Markdown nativo, a chamada com seletores é recusada. O arquivo salvo ganha o sufixo `.sel-<hash>` (8 caracteres hex dos seletores), então a conversão com seletores não sobrescreve a da mesma URL sem eles. Seletores muito caros (como `:has()` sobre um DOM profundo) não travam o servidor: a conversão roda no worker e é interrompida pelo timeout de 20 s.
+
 ## Conversão em lote (v1.2.0)
 
 A tool `web2md_fetch_markdown_batch` recebe várias URLs, converte cada uma para Markdown (mesmo pipeline da tool de URL única) e grava um arquivo `.md` completo por página na [pasta de saída](#pasta-de-saída). O que volta ao contexto do modelo depende de `return_content` e da quantidade de arquivos convertidos.
@@ -309,6 +320,7 @@ A conversão é **determinística**: é feita pelo servidor, sem chamar modelo, 
 | `files_per_agent` | inteiro (1–20) | `5` | No plano de subagentes, quantos arquivos cada subagente recebe. `1` = um subagente por arquivo. |
 | `objective` | string (até 2000 caracteres) | não definido | O que você quer das páginas (ex.: "comparar as opções de autenticação"). É repassado aos subagentes para guiar a extração e aparece no plano como "Pedido do usuário (não é regra do servidor)", em bloco citado. |
 | `max_chars` | inteiro (100–500000) | `50000` | Só no modo inline: máximo de caracteres de cada documento no contexto. Um documento maior termina (fora do envelope) com um marcador que aponta para o arquivo salvo completo; o lote não tem `start_index`, então para ler o restante leia o `saved_path`. |
+| `include_selector` / `exclude_selectors` | string / array de strings | — | [Seletores CSS](#seletores-css) de inclusão e exclusão, aplicados a todas as URLs do lote. |
 
 ### O que acontece conforme a quantidade de arquivos
 

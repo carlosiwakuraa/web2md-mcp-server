@@ -20,7 +20,7 @@ const STALE_TEMP_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Nome dos nossos arquivos (e dos temporários `.tmp-<hex>`): a limpeza só toca nesse padrão. */
-const OWN_FILE_RE = /^[A-Za-z0-9._-]*-[0-9a-f]{16}(?:\.full)?\.md(\.tmp-[0-9a-f]{12})?$/;
+const OWN_FILE_RE = /^[A-Za-z0-9._-]*-[0-9a-f]{16}(?:\.sel-[0-9a-f]{8})?(?:\.full)?\.md(\.tmp-[0-9a-f]{12})?$/;
 
 const isWindows = process.platform === "win32";
 
@@ -90,8 +90,10 @@ export function resolveOutputDir(env: NodeJS.ProcessEnv = process.env): string {
  * Nome de arquivo estável para a conversão: `<host>_<caminho>-<hash>[.full].md`.
  * O hash são os 16 primeiros hex (64 bits) do SHA-256 da URL inteira (com query). Não é garantia
  * absoluta de unicidade: colisão acidental é improvável (~2^-33 com 2^16 URLs), mas não impossível.
+ * Com seletores CSS, `selectorTag` (8 hex, ver stages/selectors.ts) entra como `.sel-<tag>` antes de `.full`,
+ * para não sobrescrever a conversão sem seletores; sem ele, o nome é o mesmo de sempre.
  */
-export function outputFileName(pageUrl: string, mode: Mode): string {
+export function outputFileName(pageUrl: string, mode: Mode, selectorTag?: string): string {
   let slug = pageUrl;
   try {
     const u = new URL(pageUrl);
@@ -113,8 +115,9 @@ export function outputFileName(pageUrl: string, mode: Mode): string {
     .slice(0, MAX_SLUG_CHARS)
     .replace(/_+$/, "");
   const hash = createHash("sha256").update(pageUrl).digest("hex").slice(0, HASH_HEX_CHARS);
+  const sel = selectorTag !== undefined && /^[0-9a-f]{8}$/.test(selectorTag) ? `.sel-${selectorTag}` : "";
   const suffix = mode === "full" ? ".full" : "";
-  return `${slug || "pagina"}-${hash}${suffix}.md`;
+  return `${slug || "pagina"}-${hash}${sel}${suffix}.md`;
 }
 
 const warnedDirs = new Set<string>();
@@ -171,7 +174,7 @@ function retentionDays(env: NodeJS.ProcessEnv): { days: number; explicit: boolea
 }
 
 /**
- * Apaga arquivos nossos (nome no padrão `...-<16 hex>[.full].md` e temporários `.tmp-`) mais velhos que
+ * Apaga arquivos nossos (nome no padrão `...-<16 hex>[.sel-<8 hex>][.full].md` e temporários `.tmp-`) mais velhos que
  * `days` dias. Ignora tudo o que não segue o padrão, links e subpastas. `days <= 0` não faz nada.
  * Devolve quantos arquivos foram removidos.
  */
@@ -270,6 +273,7 @@ export async function saveConversion(
   pageUrl: string,
   mode: Mode,
   dir: string = resolveOutputDir(),
+  selectorTag?: string,
 ): Promise<string> {
   if (Buffer.byteLength(document, "utf8") > MAX_SAVED_DOC_BYTES) {
     throw new Error(
@@ -279,7 +283,7 @@ export async function saveConversion(
   const strict = dir === defaultOutputDir();
   await prepareOutputDir(dir, strict);
   await cleanupOnce(dir, strict, process.env);
-  const file = path.join(dir, outputFileName(pageUrl, mode));
+  const file = path.join(dir, outputFileName(pageUrl, mode, selectorTag));
   await writeFileAtomic(file, document);
   return file;
 }

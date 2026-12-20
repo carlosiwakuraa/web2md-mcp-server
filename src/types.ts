@@ -23,6 +23,10 @@ export interface ToolInput {
   section?: string;
   /** Fragmento da URL (`#x`) usado como seção quando `section` não vem (leniente: ignorado se não casar). */
   fragment?: string;
+  /** Seletor CSS cujo(s) elemento(s) viram o conteúdo, sem Readability (ver stages/selectors.ts). */
+  include_selector?: string;
+  /** Seletores CSS removidos do documento antes da limpeza e da extração. */
+  exclude_selectors?: string[];
 }
 
 // ---------------------------------------------------------------- etapas 1-2

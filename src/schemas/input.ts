@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { DEFAULT_MAX_CHARS, MAX_URL_LENGTH } from "../constants.js";
+import { selectorFields } from "./selectors.js";
 
 export const MIN_MAX_CHARS = 100;
 export const MAX_MAX_CHARS = 500_000;
@@ -62,6 +63,7 @@ export const InputSchema = z
       .describe(
         'Se true (padrão), devolve o Markdown completo no contexto do modelo com paginação via max_chars/start_index. Se false, salva o arquivo em disco e devolve apenas metadados (url, título, tamanho, caminho) — útil para fetch em lote ou quando o conteúdo será lido depois por uma ferramenta de arquivo. Use false quando o usuário só pedir para salvar, baixar ou exportar a página, sem perguntar nada sobre o conteúdo.',
       ),
+    ...selectorFields("single"),
   })
   .strict();
 

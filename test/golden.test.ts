@@ -2,7 +2,8 @@
  * Golden files: fixtures/*.html e fixtures/real/*.html -> *.expected.md
  *
  * Opções por fixture em `<nome>.options.json`:
- *   { "mode": "article" | "full", "includeLinks": boolean, "url": string }
+ *   { "mode": "article" | "full", "includeLinks": boolean, "url": string,
+ *     "includeSelector": string, "excludeSelectors": string[] }
  * Padrões: mode "full", includeLinks false, url https://exemplo.com/fixtures/<nome>.html
  *
  * Variáveis de ambiente:
@@ -27,6 +28,8 @@ interface FixtureOptions {
   mode?: Mode;
   includeLinks?: boolean;
   url?: string;
+  includeSelector?: string;
+  excludeSelectors?: string[];
 }
 
 interface Fixture {
@@ -55,7 +58,8 @@ function discover(dir: string, group: Fixture["group"], prefix: string): Fixture
     });
 }
 
-function readOptions(fx: Fixture): Required<FixtureOptions> {
+function readOptions(fx: Fixture): Required<Omit<FixtureOptions, "includeSelector" | "excludeSelectors">> &
+  Pick<FixtureOptions, "includeSelector" | "excludeSelectors"> {
   const raw: FixtureOptions = existsSync(fx.optionsPath)
     ? (JSON.parse(readFileSync(fx.optionsPath, "utf8")) as FixtureOptions)
     : {};
@@ -64,13 +68,20 @@ function readOptions(fx: Fixture): Required<FixtureOptions> {
     mode: raw.mode ?? "full",
     includeLinks: raw.includeLinks ?? false,
     url: raw.url ?? `https://exemplo.com/fixtures/${base}`,
+    includeSelector: raw.includeSelector,
+    excludeSelectors: raw.excludeSelectors,
   };
 }
 
 function runFixture(fx: Fixture): string {
   const opts = readOptions(fx);
   const html = readFileSync(fx.htmlPath, "utf8");
-  return convertHtml(html, opts.url, { mode: opts.mode, includeLinks: opts.includeLinks }).body;
+  return convertHtml(html, opts.url, {
+    mode: opts.mode,
+    includeLinks: opts.includeLinks,
+    includeSelector: opts.includeSelector,
+    excludeSelectors: opts.excludeSelectors,
+  }).body;
 }
 
 const synthetic = discover(FIXTURES_DIR, "synthetic", "");

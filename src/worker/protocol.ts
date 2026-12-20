@@ -11,6 +11,9 @@ export type ConvertRequest =
       includeLinks: boolean;
       /** Também lista os headings do corpo (parseHeadings), para outline/section/fragmento. */
       wantHeadings: boolean;
+      /** Seletores CSS (stages/selectors.ts); revalidados no worker. */
+      includeSelector?: string;
+      excludeSelectors?: string[];
       limits: { maxNodes: number; maxDepth: number };
     }
   | { kind: "markdown"; markdown: string; wantHeadings: boolean };

@@ -2,6 +2,10 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
+## v1.6.0 (em desenvolvimento)
+
+- **Seletores CSS:** `include_selector` e `exclude_selectors`, na tool de URL única e no lote, resolvem as páginas em que nem `article` nem `full` acertam o conteúdo. A exclusão tira banners, widgets e blocos laterais antes da extração; a inclusão converte só os elementos escolhidos, sem Readability. Seletor inválido ou sem match devolve erro claro, e o arquivo salvo ganha o sufixo `.sel-<hash>` para não sobrescrever a conversão sem seletores (ver [Seletores CSS](README.md#seletores-css)).
+
 ## v1.5.0
 
 - **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](README.md#trazer-ou-não-o-conteúdo-ao-contexto)).
