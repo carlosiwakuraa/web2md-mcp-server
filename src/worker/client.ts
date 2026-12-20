@@ -41,6 +41,8 @@ export interface HtmlTask {
   mode: "article" | "full";
   includeLinks: boolean;
   wantHeadings: boolean;
+  includeSelector?: string;
+  excludeSelectors?: string[];
 }
 
 /** HTML -> Markdown no worker. Rejeita antes de enfileirar se o HTML passa dos limites. */

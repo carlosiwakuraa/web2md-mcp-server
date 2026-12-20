@@ -25,7 +25,7 @@ export interface BatchDeps {
   /** Padrão: runPipeline com timeout limitado ao tempo restante do prazo do lote. `signal` aborta ao estourar o prazo. */
   run?: (input: ToolInput, signal?: AbortSignal) => Promise<PipelineResult>;
   /** Padrão: saveConversion gravando em `outputDir`. */
-  save?: (document: string, pageUrl: string, mode: Mode) => Promise<string>;
+  save?: (document: string, pageUrl: string, mode: Mode, selectorTag?: string) => Promise<string>;
   /** Padrão: BATCH_CONCURRENCY. */
   concurrency?: number;
   /** Padrão: resolveOutputDir(). Pasta onde o `save` padrão grava; é também o `output_dir` informado no resultado. */

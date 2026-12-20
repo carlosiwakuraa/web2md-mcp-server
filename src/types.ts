@@ -29,6 +29,10 @@ export interface ToolInput {
   query?: string;
   /** Máximo de trechos devolvidos com `query` (padrão 3). */
   max_results?: number;
+  /** Seletor CSS cujo(s) elemento(s) viram o conteúdo, sem Readability (ver stages/selectors.ts). */
+  include_selector?: string;
+  /** Seletores CSS removidos do documento antes da limpeza e da extração. */
+  exclude_selectors?: string[];
 }
 
 /** Política do cache local por chamada: "use" (padrão), "refresh" (sempre revalida) ou "bypass" (nem lê nem grava). */

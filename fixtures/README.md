@@ -1,7 +1,7 @@
 # Fixtures (golden files)
 
 Pares `nome.html` -> `nome.expected.md` (+ `nome.options.json` opcional:
-`{"mode","includeLinks","url"}`; padrão: `full`, `false`, `https://exemplo.com/fixtures/<nome>.html`).
+`{"mode","includeLinks","url","includeSelector","excludeSelectors"}`; padrão: `full`, `false`, `https://exemplo.com/fixtures/<nome>.html`).
 O expected é exatamente `convertHtml(...).body` (sem frontmatter/paginação), escrito à mão a partir da SPEC.
 
 Rodar: `npx vitest run test/golden.test.ts`.

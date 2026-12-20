@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { DEFAULT_MAX_CHARS, MAX_URL_LENGTH } from "../constants.js";
 import { DEFAULT_MAX_RESULTS, MAX_MAX_RESULTS } from "../stages/search.js";
+import { selectorFields } from "./selectors.js";
 
 export const MIN_MAX_CHARS = 100;
 export const MAX_MAX_CHARS = 500_000;
@@ -90,6 +91,7 @@ export const InputSchema = z
       .describe(
         `Com query: máximo de trechos devolvidos (1–${MAX_MAX_RESULTS}, padrão ${DEFAULT_MAX_RESULTS}), em ordem de relevância. Se não couberem em max_chars, vêm menos trechos, com um aviso. Ignorado sem query.`,
       ),
+    ...selectorFields("single"),
   })
   .strict();
 // As combinações inválidas de query (com outline ou start_index > 0) são checadas em runPipeline, antes de

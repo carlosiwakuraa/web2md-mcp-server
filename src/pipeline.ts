@@ -163,6 +163,12 @@ async function runPipelineUnlimited(
   let headings: HeadingInfo[] = [];
 
   if (fetched.kind === "native-markdown") {
+    // Seletores operam sobre o DOM do HTML: não há DOM numa resposta em Markdown nativo.
+    if (input.include_selector !== undefined || (input.exclude_selectors?.length ?? 0) > 0) {
+      throw errors.invalidArgument(
+        "include_selector/exclude_selectors só se aplicam a páginas HTML, e esta URL respondeu com Markdown nativo. Chame de novo sem os seletores (o Markdown nativo já vem sem menu e rodapé) e use section para recortar.",
+      );
+    }
     const out = await postProcessInWorker(fetched.markdown, wantHeadings, runOpts);
     body = out.body;
     headings = out.headings ?? [];
@@ -180,6 +186,8 @@ async function runPipelineUnlimited(
         mode: conversionMode(input.mode),
         includeLinks: input.include_links,
         wantHeadings,
+        includeSelector: input.include_selector,
+        excludeSelectors: input.exclude_selectors,
       },
       runOpts,
     );
