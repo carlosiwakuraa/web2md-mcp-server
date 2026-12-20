@@ -28,7 +28,9 @@
       "env": {
         "WEB2MD_OUTPUT_DIR": "${user_config.output_dir}",
         "HTTPS_PROXY": "${user_config.https_proxy}",
-        "HTTP_PROXY": "${user_config.https_proxy}"
+        "HTTP_PROXY": "${user_config.https_proxy}",
+        "WEB2MD_CACHE_TTL_SECONDS": "${user_config.cache_ttl_seconds}",
+        "WEB2MD_CACHE_MAX_MB": "${user_config.cache_max_mb}"
       }
     }
   },
@@ -45,6 +47,22 @@
       "description": "URL do proxy usada para URLs http:// e https:// (ex.: http://proxy.empresa:8080). Pode conter usuário:senha (http://usuario:senha@proxy:8080); o valor é armazenado de forma protegida pelo Claude Desktop. Vazio = sem proxy.",
       "required": false,
       "sensitive": true
+    },
+    "cache_ttl_seconds": {
+      "type": "number",
+      "title": "Cache: validade (segundos)",
+      "description": "Por quanto tempo uma página baixada é reaproveitada sem rede (paginação, outline e section em sequência). Depois disso, o servidor revalida com o site. 0 desliga o cache. Vazio = 600.",
+      "required": false,
+      "min": 0,
+      "max": 604800
+    },
+    "cache_max_mb": {
+      "type": "number",
+      "title": "Cache: tamanho máximo (MB)",
+      "description": "Teto do cache local de respostas (em <pasta de saída>/.cache). Ao passar dele, as entradas menos recentes são apagadas. Vazio = 100.",
+      "required": false,
+      "min": 0,
+      "max": 10240
     }
   },
   "tools": [

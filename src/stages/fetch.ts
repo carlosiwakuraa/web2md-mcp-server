@@ -20,6 +20,16 @@ import { effectiveEnv } from "../env.js";
 import { errors, Web2mdError } from "../errors.js";
 import type { FetchOptions, FetchResult } from "../types.js";
 import {
+  assertCachedDestinationAllowed,
+  cacheEnabled,
+  cacheKey,
+  deleteCacheEntry,
+  isFresh,
+  parseCacheControl,
+  readCacheEntry,
+  writeCacheEntry,
+} from "./cache.js";
+import {
   ALLOW_DOWNGRADE_ENV,
   BLOCKED_CODE,
   BLOCKED_MESSAGE,
@@ -373,26 +383,65 @@ interface FetchContext {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   random: () => number;
+  /** Revalidação de uma entrada do cache (requisição condicional). */
+  validators?: Validators;
 }
 
 /** Status de redirect seguidos manualmente (cada salto é validado antes de ser requisitado). */
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 10;
 
-async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Promise<FetchResult> {
+/** Validadores de uma entrada do cache, enviados só ao salto cuja URL é a URL final guardada. */
+interface Validators {
+  finalUrl: string;
+  etag: string | null;
+  lastModified: string | null;
+}
+
+/** Resposta bruta (já validada: status 2xx, tipo suportado, corpo dentro do limite) ou 304 da revalidação. */
+type RawFetch =
+  | {
+      notModified: false;
+      finalUrl: string;
+      contentType: string | null;
+      body: Buffer;
+      etag: string | null;
+      lastModified: string | null;
+      cacheControl: string | null;
+    }
+  | { notModified: true; finalUrl: string; cacheControl: string | null };
+
+/** Decodifica a resposta bruta (da rede ou do cache) no FetchResult. */
+function decodeRaw(finalUrl: string, contentType: string | null, body: Buffer): FetchResult {
+  const { type, charset } = parseContentType(contentType);
+  if (type === "text/markdown" || type === "text/x-markdown") {
+    return { kind: "native-markdown", finalUrl, markdown: decodeText(body, charset, false) };
+  }
+  return { kind: "html", finalUrl, html: decodeText(body, charset, true) };
+}
+
+async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Promise<RawFetch> {
   const url = target.href;
   let proxy: ProxyChoice | null = null;
   try {
     const signal = AbortSignal.timeout(timeoutMs);
     let current = target;
     let res: Response;
+    let conditional = false;
     for (let hops = 0; ; hops++) {
       checkDestination(current, ctx.policy);
       proxy = selectProxy(current, ctx.proxyEnv);
+      const headers: Record<string, string> = { Accept: ACCEPT_HEADER, "User-Agent": USER_AGENT };
+      const v = ctx.validators;
+      conditional = !!v && current.href === v.finalUrl && (v.etag !== null || v.lastModified !== null);
+      if (conditional && v) {
+        if (v.etag !== null) headers["If-None-Match"] = v.etag;
+        if (v.lastModified !== null) headers["If-Modified-Since"] = v.lastModified;
+      }
       const init: RequestInit & { dispatcher?: Dispatcher } = {
         method: "GET",
         redirect: "manual",
-        headers: { Accept: ACCEPT_HEADER, "User-Agent": USER_AGENT },
+        headers,
         signal,
       };
       if (ctx.dispatcher) init.dispatcher = ctx.dispatcher;
@@ -423,13 +472,20 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
     }
     const finalUrl = res.url || current.href;
 
+    // 304 só vale como resposta a uma requisição condicional nossa (senão é um status inesperado).
+    if (res.status === 304 && conditional) {
+      await res.body?.cancel().catch(() => undefined);
+      return { notModified: true, finalUrl: current.href, cacheControl: res.headers.get("cache-control") };
+    }
+
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined);
       if (res.status === 407 && proxy) throw errors.proxyAuth(proxy.label, url);
       throw new HttpFailure(res.status, url, parseRetryAfter(res.headers.get("retry-after"), ctx.now()));
     }
 
-    const { type, charset } = parseContentType(res.headers.get("content-type"));
+    const contentType = res.headers.get("content-type");
+    const { type } = parseContentType(contentType);
     const isMarkdown = type === "text/markdown" || type === "text/x-markdown";
     const isHtmlType = type === "text/html" || type === "application/xhtml+xml";
     if (type && !isMarkdown && !isHtmlType) {
@@ -439,13 +495,18 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
 
     const body = await readBody(res, url, ctx.maxBodyBytes);
 
-    if (isMarkdown) {
-      return { kind: "native-markdown", finalUrl, markdown: decodeText(body, charset, false) };
-    }
     if (!type && !looksLikeHtml(body)) {
       throw errors.unsupportedContentType("", url);
     }
-    return { kind: "html", finalUrl, html: decodeText(body, charset, true) };
+    return {
+      notModified: false,
+      finalUrl,
+      contentType,
+      body,
+      etag: res.headers.get("etag"),
+      lastModified: res.headers.get("last-modified"),
+      cacheControl: res.headers.get("cache-control"),
+    };
   } catch (err) {
     throw mapError(err, url, ctx.totalMs, proxy, ctx.proxyEnv, ctx.policy);
   }
@@ -474,7 +535,7 @@ function retryDelayMs(err: unknown, attempt: number, random: () => number): numb
   return Math.min(Math.round(nominal * (0.5 + random() * 0.5)), RETRY_MAX_DELAY_MS);
 }
 
-async function fetchWithRetry(target: URL, ctx: FetchContext): Promise<FetchResult> {
+async function fetchWithRetry(target: URL, ctx: FetchContext): Promise<RawFetch> {
   for (let attempt = 0; ; attempt++) {
     const remaining = ctx.deadline - ctx.now();
     if (remaining <= 0) throw errors.timeout(target.href, ctx.totalMs);
@@ -514,6 +575,88 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
   const env = opts.env ?? process.env;
   const proxyEnv = readProxyEnv(env);
   const policy = readNetworkPolicy(env, opts.netHooks);
+  const now = opts.now ?? Date.now;
+  const maxBytes = maxBodyBytes(env);
+
+  const cache = opts.cache;
+  if (!cacheEnabled(cache)) {
+    const raw = await fetchNetwork(url, opts, proxyEnv, policy, now, maxBytes, undefined);
+    if (raw.notModified) throw errors.network(url.href, "resposta 304 inesperada");
+    const result = decodeRaw(raw.finalUrl, raw.contentType, raw.body);
+    return cache ? { ...result, cache: "bypass" } : result;
+  }
+
+  // A política de rede vale antes de qualquer uso do cache: um host bloqueado depois do fetch não é servido.
+  checkDestination(url, policy);
+  const key = cacheKey(url);
+  const entry = await readCacheEntry(cache.dir, key, maxBytes);
+  if (entry && cache.mode === "use" && isFresh(entry.meta, cache.ttlMs, now())) {
+    let finalUrl: URL | null = null;
+    try {
+      finalUrl = new URL(entry.meta.final_url);
+    } catch {
+      // entrada inválida: segue para a rede.
+    }
+    if (finalUrl) {
+      await assertCachedDestinationAllowed([url, finalUrl], policy, proxyEnv);
+      return { ...decodeRaw(entry.meta.final_url, entry.meta.content_type, entry.body), cache: "hit", fetchedAt: entry.meta.stored_at };
+    }
+  }
+
+  const validators = entry
+    ? { finalUrl: entry.meta.final_url, etag: entry.meta.etag, lastModified: entry.meta.last_modified }
+    : undefined;
+  const raw = await fetchNetwork(url, opts, proxyEnv, policy, now, maxBytes, validators);
+
+  if (raw.notModified && entry) {
+    const cc = raw.cacheControl ?? entry.meta.cache_control;
+    if (parseCacheControl(cc).noStore) {
+      await deleteCacheEntry(cache.dir, key);
+    } else {
+      await writeCacheEntry(cache, key, { ...entry.meta, cache_control: cc, stored_at: now() }, entry.body, now()).catch(
+        logCacheError,
+      );
+    }
+    return { ...decodeRaw(entry.meta.final_url, entry.meta.content_type, entry.body), cache: "revalidated" };
+  }
+  if (raw.notModified) throw errors.network(url.href, "resposta 304 inesperada");
+
+  if (parseCacheControl(raw.cacheControl).noStore) {
+    if (entry) await deleteCacheEntry(cache.dir, key);
+  } else {
+    await writeCacheEntry(
+      cache,
+      key,
+      {
+        final_url: raw.finalUrl,
+        content_type: raw.contentType,
+        etag: raw.etag,
+        last_modified: raw.lastModified,
+        cache_control: raw.cacheControl,
+        stored_at: now(),
+      },
+      raw.body,
+      now(),
+    ).catch(logCacheError);
+  }
+  return { ...decodeRaw(raw.finalUrl, raw.contentType, raw.body), cache: "miss" };
+}
+
+function logCacheError(err: unknown): void {
+  // Falha do cache nunca derruba a conversão; o detalhe fica só no stderr.
+  console.error("[web2md] não foi possível gravar no cache:", err instanceof Error ? err.message : err);
+}
+
+/** Busca na rede (com reescrita por domínio e fallback), opcionalmente condicional. */
+async function fetchNetwork(
+  url: URL,
+  opts: FetchPageOptions,
+  proxyEnv: ProxyEnv,
+  policy: NetworkPolicy,
+  now: () => number,
+  maxBytes: number,
+  validators: Validators | undefined,
+): Promise<RawFetch> {
   // Bloqueio de rede privada: conexões diretas passam por um lookup que valida o IP resolvido.
   // Com proxy, quem resolve o nome é o proxy (só vale a checagem de nome/IP literal da URL).
   const lookup = policy.blockPrivate ? getGuardedLookup(policy) : undefined;
@@ -522,18 +665,18 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
   // com proxy, usamos o fetch do próprio undici.
   const fetchImpl = opts.fetchImpl ?? (dispatcher ? (undiciFetch as unknown as typeof fetch) : globalThis.fetch);
   const totalMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
-  const now = opts.now ?? Date.now;
   const ctx: FetchContext = {
     fetchImpl,
     dispatcher,
     proxyEnv,
     policy,
-    maxBodyBytes: maxBodyBytes(env),
+    maxBodyBytes: maxBytes,
     totalMs,
     deadline: now() + totalMs,
     now,
     sleep: opts.sleep ?? realSleep,
     random: opts.random ?? Math.random,
+    validators,
   };
 
   const alt = findRewrite(url);

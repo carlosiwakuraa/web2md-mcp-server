@@ -180,7 +180,7 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
     expect(input.required).toEqual(["url"]);
     expect(input.additionalProperties).toBe(false);
     expect(Object.keys(input.properties).sort()).toEqual(
-      ["include_links", "max_chars", "mode", "return_content", "section", "start_index", "url"].sort(),
+      ["cache", "include_links", "max_chars", "mode", "return_content", "section", "start_index", "url"].sort(),
     );
     expect(input.properties.mode.enum).toEqual(["article", "full", "outline"]);
     expect(input.properties.section.type).toBe("string");
@@ -204,7 +204,7 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
 
     expect(tool.outputSchema.type).toBe("object");
     expect(Object.keys(tool.outputSchema.properties).sort()).toEqual(
-      ["document_chars", "headings", "headings_truncated", "next_start_index", "saved_path", "section", "source", "total_chars", "url"].sort(),
+      ["cache", "document_chars", "headings", "headings_truncated", "next_start_index", "saved_path", "section", "source", "total_chars", "url"].sort(),
     );
   });
 

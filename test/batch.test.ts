@@ -83,6 +83,7 @@ describe("handleBatch", () => {
         start_index: 0,
         include_links: true,
         return_content: true,
+        cache: "use",
       },
       expect.any(AbortSignal),
     );

@@ -2,6 +2,10 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
+## v1.6.0 (em desenvolvimento)
+
+- **Cache local com revalidação HTTP:** paginar com `start_index` ou pedir `outline` e depois `section` não baixa mais a mesma página a cada chamada. A resposta HTTP bruta fica em `<pasta de saída>/.cache/` (0700, gravação atômica) por `WEB2MD_CACHE_TTL_SECONDS` (padrão 600 s; `0` desliga); depois disso o servidor revalida com `If-None-Match`/`If-Modified-Since`. Respeita `Cache-Control: no-store`/`no-cache`, aplica a política de rede antes de servir do cache e limita o total com `WEB2MD_CACHE_MAX_MB`. Parâmetro novo `cache` (`"use"`, `"refresh"`, `"bypass"`) e campo `cache` no `structuredContent` (ver [Cache local](README.md#cache-local)).
+
 ## v1.5.0
 
 - **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](README.md#trazer-ou-não-o-conteúdo-ao-contexto)).
