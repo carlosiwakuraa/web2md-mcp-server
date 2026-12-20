@@ -1,3 +1,5 @@
+import { MAX_CONCURRENT_REQUESTS, MAX_QUEUED_REQUESTS } from "./constants.js";
+import { createLimiter, LimiterError, type Limiter } from "./limiter.js";
 import { fetchPage } from "./stages/fetch.js";
 import {
   matchFragment,
@@ -84,13 +86,39 @@ export function formatLocalIso(date: Date = new Date()): string {
 }
 
 /** Opções de execução (não de rede): cancelamento e, nos testes, pool/limites alternativos. */
-export type RunOptions = ConvertInWorkerOptions;
+export type RunOptions = ConvertInWorkerOptions & {
+  /** Semáforo de requisições (padrão: o global do processo; injetável em testes). */
+  requestLimiter?: Limiter;
+};
+
+/** Semáforo global: teto de requisições (fetch + conversão) em andamento no processo, somando todas as tools. */
+const defaultRequestLimiter = createLimiter(MAX_CONCURRENT_REQUESTS, MAX_QUEUED_REQUESTS);
 
 /** Pipeline completo: fetch -> convert (em worker_thread) -> frontmatter -> paginação. */
 export async function runPipeline(
   input: ToolInput,
   fetchOpts?: FetchOptions,
   runOpts: RunOptions = {},
+): Promise<PipelineResult> {
+  const limiter = runOpts.requestLimiter ?? defaultRequestLimiter;
+  let release: () => void;
+  try {
+    release = await limiter.acquire(runOpts.signal);
+  } catch (err) {
+    if (err instanceof LimiterError) throw err.kind === "full" ? conversionErrors.requestsBusy() : conversionErrors.aborted();
+    throw err;
+  }
+  try {
+    return await runPipelineUnlimited(input, fetchOpts, runOpts);
+  } finally {
+    release();
+  }
+}
+
+async function runPipelineUnlimited(
+  input: ToolInput,
+  fetchOpts: FetchOptions | undefined,
+  runOpts: RunOptions,
 ): Promise<PipelineResult> {
   const fetched = await fetchPage(input.url, fetchOpts);
   if (runOpts.signal?.aborted) throw conversionErrors.aborted();

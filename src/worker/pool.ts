@@ -26,6 +26,13 @@ import { createLimiter, LimiterError, type Limiter } from "../limiter.js";
 import { conversionErrors } from "./conversion-errors.js";
 import type { WorkerErrorPayload, WorkerResponse } from "./protocol.js";
 
+/** Intervalo do watchdog de memória (thread principal) enquanto um worker executa uma tarefa. */
+export const HEAP_WATCH_INTERVAL_MS = 200;
+
+type HeapStatsWorker = Worker & { getHeapStatistics?: () => Promise<{ used_heap_size: number; heap_size_limit: number }> };
+
+let warnedHeapLimit = false;
+
 export interface PoolOptions {
   /** Arquivo do worker (.js no build, .ts em dev/testes). */
   workerUrl: URL;
@@ -159,6 +166,7 @@ export class WorkerPool<Req, Res> {
 
       const cleanup = (): void => {
         clearTimeout(timer);
+        if (heapWatch) clearInterval(heapWatch);
         worker.off("message", onMessage);
         worker.off("error", onError);
         worker.off("exit", onExit);
@@ -196,6 +204,40 @@ export class WorkerPool<Req, Res> {
         () => finish(() => reject(conversionErrors.timeout(this.opts.taskTimeoutMs)), false),
         this.opts.taskTimeoutMs,
       );
+
+      // Watchdog de memória na thread principal. `resourceLimits.maxOldGenerationSizeMb` é anulado em silêncio
+      // quando o processo recebe --max-old-space-size (ex.: em NODE_OPTIONS): a flag do V8 vale para o processo
+      // inteiro e o worker herda o teto maior. Aqui o limite é imposto de fora, inclusive com o worker preso num
+      // laço síncrono (getHeapStatistics usa interrupção do V8). Sem a API (Node antigo), fica só o resourceLimits.
+      const limitMb = this.opts.resourceLimits.maxOldGenerationSizeMb;
+      const statsWorker = worker as HeapStatsWorker;
+      let heapWatch: ReturnType<typeof setInterval> | undefined;
+      if (limitMb && typeof statsWorker.getHeapStatistics === "function") {
+        const limitBytes = limitMb * 1024 * 1024;
+        let polling = false;
+        heapWatch = setInterval(() => {
+          if (polling || settled) return;
+          polling = true;
+          statsWorker.getHeapStatistics!().then(
+            (stats) => {
+              polling = false;
+              if (!warnedHeapLimit && stats.heap_size_limit > limitBytes * 2) {
+                warnedHeapLimit = true;
+                console.error(
+                  `[web2md] aviso: o heap do worker de conversão aceita ${Math.round(stats.heap_size_limit / 1048576)} MB ` +
+                    `(limite configurado: ${limitMb} MB), provavelmente por --max-old-space-size em NODE_OPTIONS; ` +
+                    "o limite é imposto pelo watchdog de memória.",
+                );
+              }
+              if (stats.used_heap_size > limitBytes) finish(() => reject(conversionErrors.memory()), false);
+            },
+            () => {
+              polling = false; // worker ainda não iniciado ou já encerrado: tenta no próximo tique
+            },
+          );
+        }, HEAP_WATCH_INTERVAL_MS);
+        heapWatch.unref();
+      }
 
       worker.on("message", onMessage);
       worker.on("error", onError);

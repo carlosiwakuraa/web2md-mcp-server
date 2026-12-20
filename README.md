@@ -6,35 +6,7 @@ A tool exposta se chama `web2md_fetch_markdown`. Ela não altera o servidor remo
 
 Desde a v1.2.0 há também a tool `web2md_fetch_markdown_batch`, que converte várias URLs de uma vez (ver [Conversão em lote](#conversão-em-lote-v120)).
 
-## Novidades da v1.4.0
-
-- **Grupos de abas:** abas de Docusaurus, VitePress, MkDocs Material e ARIA (`tablist`, como no Starlight) viram painéis em sequência, cada um precedido do rótulo em negrito (`**npm**`). As abas inativas, que vinham escondidas e se perdiam, agora entram na saída. O rótulo de linguagem solto do VitePress (`sh`, `js`) também deixou de aparecer.
-- **`mode="article"` sem perda de seções:** se o Readability descartar mais de 10% do texto corrido da página, o servidor usa o `<body>` (ver [Limitações conhecidas](#limitações-conhecidas)).
-
-## Novidades da v1.3.1
-
-Versão de segurança (revisão baseada no OWASP Top 10:2025). Resumo do que muda para quem usa:
-
-- **Conversão isolada:** a conversão roda em `worker_thread` com timeout e limite de memória; uma página maliciosa não congela nem derruba mais o servidor. Limites: HTML de até 5 MB para conversão e corpo de até 10 MiB (ver [Limites](#limites)).
-- **Conteúdo não confiável:** o texto das páginas chega ao modelo dentro de um envelope identificado como dado, e o plano de subagentes do lote ganhou prompt-modelo e nomes neutros (`web2md-lote-N`).
-- **Rede:** opt-in para bloquear redes privadas (`WEB2MD_BLOCK_PRIVATE_NETWORKS`), com allowlist e blocklist; redirects seguidos manualmente (downgrade https→http recusado por padrão). O padrão continua permitindo a intranet.
-- **Pasta de saída:** `web2md-<uid>/` com modo 0700, gravação atômica, hash de 16 hex e limpeza por idade (arquivos antigos de `web2md/` ficam onde estão).
-- **Links e Markdown:** allowlist de esquemas em links e imagens, e correções de ReDoS e de injeção de Markdown/YAML.
-- **Distribuição:** release em jobs separados, com checksums e attestations; instalação com versão fixa e aviso sobre o pacote homônimo sem escopo.
-
-## Novidades da v1.3.0
-
-- **Proxy corporativo:** respeita `HTTPS_PROXY`, `HTTP_PROXY` e `NO_PROXY` (ver [Configuração de rede](#configuração-de-rede)).
-- **Retry com backoff:** repete 429, 502, 503, 504 e erros de rede transitórios, respeitando `Retry-After`.
-- **`mode: "outline"` e `section`:** devolvem só o índice de headings ou só uma seção, para gastar menos contexto.
-- **Distribuição:** pacote npm (`npx -y @carlosiwakura/web2md-mcp-server`) e bundle `.mcpb` para o Claude Desktop.
-
-## Novidades da v1.2.0
-
-- Nova tool `web2md_fetch_markdown_batch`: converte de 1 a 20 URLs em Markdown em uma só chamada.
-- O destino do conteúdo depende da **quantidade de arquivos**: só manifesto, conteúdo inline ou plano de subagentes (ver a [tabela](#o-que-acontece-conforme-a-quantidade-de-arquivos)).
-- Conversão com concorrência 4, deduplicação de URLs repetidas e falha isolada por URL.
-- A tool `web2md_fetch_markdown` (uma URL) continua igual.
+As novidades de cada versão estão no [CHANGELOG](CHANGELOG.md).
 
 ## Instalação
 
@@ -54,21 +26,21 @@ Requer Node 20.18.1 ou superior (o bundle .mcpb usa o Node embutido no Claude De
 Recomendado, com **versão fixa**:
 
 ```bash
-claude mcp add web2md -- npx -y @carlosiwakura/web2md-mcp-server@1.4.0
+claude mcp add web2md -- npx -y @carlosiwakura/web2md-mcp-server@1.5.0
 ```
 
-A versão fixa dá reprodutibilidade (todo início roda o mesmo código) e deixa a atualização sob o seu controle. Troque `1.4.0` pela versão desejada para atualizar. Sem versão (`npx -y @carlosiwakura/web2md-mcp-server`), cada início executa a última versão publicada, com dependências transitivas resolvidas na hora; é a alternativa se você prefere acompanhar as atualizações automaticamente.
+A versão fixa dá reprodutibilidade (todo início roda o mesmo código) e deixa a atualização sob o seu controle. Troque `1.5.0` pela versão desejada para atualizar. Sem versão (`npx -y @carlosiwakura/web2md-mcp-server`), cada início executa a última versão publicada, com dependências transitivas resolvidas na hora; é a alternativa se você prefere acompanhar as atualizações automaticamente.
 
 ### Claude Desktop e VS Code com npx
 
-Sem o bundle, adicione o servidor na configuração. Use a mesma versão fixa (troque `1.4.0` pela versão desejada). No Claude Desktop, em `claude_desktop_config.json`:
+Sem o bundle, adicione o servidor na configuração. Use a mesma versão fixa (troque `1.5.0` pela versão desejada). No Claude Desktop, em `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "web2md": {
       "command": "npx",
-      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.4.0"]
+      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.5.0"]
     }
   }
 }
@@ -82,7 +54,7 @@ No VS Code, em `.vscode/mcp.json` (a chave raiz é `servers`):
     "web2md": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.4.0"]
+      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.5.0"]
     }
   }
 }
@@ -93,7 +65,7 @@ No VS Code, em `.vscode/mcp.json` (a chave raiz é `servers`):
 - **Pacote npm.** Confira o hash de integridade publicado e as assinaturas do registro (pacotes publicados pelo workflow de release trazem provenance):
 
   ```bash
-  npm view @carlosiwakura/web2md-mcp-server@1.4.0 dist.integrity
+  npm view @carlosiwakura/web2md-mcp-server@1.5.0 dist.integrity
   npm audit signatures   # num projeto que tenha o pacote instalado
   ```
 
@@ -233,6 +205,7 @@ Na regra de domínio (URL reescrita com fallback para a original), o fallback s�
 | `start_index` | inteiro ≥ 0 | `0` | Posição do documento onde a resposta começa, para paginar. Não se aplica ao `outline`. |
 | `include_links` | booleano | `false` | Anexa a seção `## Links da página` com os links do conteúdo. Só entram links `http`, `https`, `mailto` e `tel`; outros esquemas (`javascript:`, `data:`, `file:` etc.) são descartados e o texto é mantido. |
 | `section` | string | — | Devolve só uma seção do documento: slug, texto ou id do heading. Sem ele, o `#fragmento` da URL é usado se casar com um heading. Veja [Outline e seções](#outline-e-seções). |
+| `return_content` | booleano | `true` | `false` salva o `.md` em disco e devolve só metadados (url, título, tamanho, caminho), sem conteúdo no contexto. O modelo decide pelo pedido, sem você citar o parâmetro: veja [Trazer ou não o conteúdo ao contexto](#trazer-ou-não-o-conteúdo-ao-contexto). |
 
 Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated }` (`section` e `headings` são `null` fora de `section`/`outline`).
 
@@ -254,6 +227,20 @@ url: https://exemplo.com/pagina
 ```
 
 Com `return_content=false`, o resumo traz `url`, `title` e `section` entre aspas, em linha única e truncados em ~120 caracteres (são dados da página, não instruções).
+
+### Trazer ou não o conteúdo ao contexto
+
+Você não precisa citar `return_content` no pedido. As descrições das duas tools trazem uma regra de intenção, e o modelo escolhe o valor pelo que você pediu:
+
+| Pedido | `return_content` | O que volta ao contexto |
+|---|---|---|
+| "Salva essa página pra mim: https://exemplo.com/docs" | `false` | Só o caminho do `.md` e metadados |
+| "Baixa essa documentação em Markdown" | `false` | Só o caminho do `.md` e metadados |
+| "Converte essas 10 páginas e guarda os arquivos" (lote) | `false` | Só o manifesto |
+| "O que essa página fala sobre autenticação?" | `true` | O conteúdo da página |
+| "Salva e me faz um resumo" | `true` | O conteúdo da página (o arquivo é salvo de qualquer forma) |
+
+Na dúvida, o modelo usa `true`. É uma orientação ao modelo, não uma regra imposta pelo servidor: para ter certeza, ainda dá para pedir explicitamente ("não traga o conteúdo para a conversa"). Se quiser que salvar seja o comportamento habitual, deixe isso escrito nas instruções do projeto (por exemplo, no `CLAUDE.md`).
 
 ### Pasta de saída
 
@@ -389,9 +376,11 @@ Limites: o envelope e o aviso são sinais para o modelo, não uma barreira técn
 Passo a passo para mantenedores (a versão fica em `package.json`, `manifest.json`, `server.json` — em dois campos — e `SERVER_VERSION` em `src/constants.ts`):
 
 1. Atualize a versão nesses lugares, rode `npm install --package-lock-only` e confira `npm run build && npm test`.
-2. Abra um PR e faça o merge na `master`. **Não é preciso criar a tag à mão:** o workflow `.github/workflows/release.yml` roda a cada push na `master` (e no `workflow_dispatch`, que só publica se executado na `master`) e, se a tag `v<versão>` ainda não existe, executa 4 jobs com privilégios mínimos:
+2. Abra um PR e faça o merge na `master`. **Não é preciso criar a tag à mão:** o workflow `.github/workflows/release.yml` roda a cada push na `master` (e no `workflow_dispatch`, que só publica se executado na `master`) e, se a tag `v<versão>` ainda não existe, executa 6 jobs com privilégios mínimos:
    - `detect`: lê a versão, confere que ela é a mesma em todos os arquivos e vê se a tag já existe. Se existir (merge sem bump de versão), o workflow termina aqui.
-   - `build`: sem segredos e com `GITHUB_TOKEN` somente leitura. Roda `npm ci --ignore-scripts`, build e testes, gera o tarball (`npm pack`), o `web2md.mcpb` e o `SHA256SUMS`, cria attestations de provenance (tarball e `.mcpb`) e envia tudo como artefato.
+   - `test`: sem segredos e com `GITHUB_TOKEN` somente leitura. Roda `npm ci --ignore-scripts`, build e testes num runner separado, que não gera artefatos.
+   - `build`: sem segredos, com `GITHUB_TOKEN` somente leitura e **sem** `id-token`. A partir de um checkout limpo, roda `npm ci --ignore-scripts` e o build, gera o tarball (`npm pack`), o `web2md.mcpb` e o `SHA256SUMS` e envia tudo como artefato. Nenhuma dependência executada aqui consegue pedir um token OIDC.
+   - `attest`: o único job com `id-token`/`attestations`. Não faz checkout nem instala dependências: só baixa os artefatos, confere o `SHA256SUMS` e cria as attestations de provenance (tarball e `.mcpb`).
    - `publish`: usa o environment `npm-release` (precisa da aprovação de um revisor) e publica no npm, com `--provenance`, o tarball exato gerado no `build`, sem rodar scripts. Só este passo recebe o `NPM_TOKEN`. Se a versão já está no npm, o publish é pulado.
    - `release`: cria a tag e o GitHub Release com o tarball, o `web2md.mcpb` e o `SHA256SUMS`. Se a Release já existe, apenas reenvia os arquivos.
 3. Se algum job falhar, rode "Re-run" (ou `workflow_dispatch` na `master`): o publish é pulado quando a versão já está no npm e o release é idempotente.

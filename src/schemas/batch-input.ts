@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { DEFAULT_FILES_PER_AGENT, DEFAULT_INLINE_MAX_FILES, DEFAULT_MAX_CHARS, MAX_BATCH_URLS } from "../constants.js";
+import { DEFAULT_FILES_PER_AGENT, DEFAULT_INLINE_MAX_FILES, DEFAULT_MAX_CHARS, MAX_BATCH_INLINE_CHARS, MAX_BATCH_URLS } from "../constants.js";
 import { httpUrl, MAX_MAX_CHARS, MIN_MAX_CHARS } from "./input.js";
 
 export const BatchInputSchema = z
@@ -21,7 +21,7 @@ export const BatchInputSchema = z
       .boolean()
       .default(true)
       .describe(
-        "Se false, salva todos os .md em disco e devolve só o manifesto: nada do conteúdo vai ao contexto. Se true (padrão), o conteúdo vem ao contexto quando a quantidade de arquivos convertidos é pequena (inline_max_files); acima disso, NÃO vem ao contexto principal e a resposta traz um plano para invocar subagentes.",
+        "Se false, salva todos os .md em disco e devolve só o manifesto: nada do conteúdo vai ao contexto. Se true (padrão), o conteúdo vem ao contexto quando a quantidade de arquivos convertidos é pequena (inline_max_files); acima disso, NÃO vem ao contexto principal e a resposta traz um plano para invocar subagentes. Use false quando o usuário só pedir para salvar, baixar ou exportar as páginas, sem perguntar nada sobre o conteúdo.",
       ),
     inline_max_files: z
       .number()
@@ -50,7 +50,7 @@ export const BatchInputSchema = z
       .min(MIN_MAX_CHARS)
       .max(MAX_MAX_CHARS)
       .default(DEFAULT_MAX_CHARS)
-      .describe(`Só no modo inline: máximo de caracteres de cada documento no contexto (padrão ${DEFAULT_MAX_CHARS}). O arquivo salvo é sempre completo.`),
+      .describe(`Só no modo inline: máximo de caracteres de cada documento no contexto (padrão ${DEFAULT_MAX_CHARS}). A soma de todos os documentos inline é limitada a ${MAX_BATCH_INLINE_CHARS} caracteres (dividida entre eles). O arquivo salvo é sempre completo.`),
   })
   .strict();
 

@@ -1,6 +1,6 @@
 {
   "name": "@carlosiwakura/web2md-mcp-server",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "mcpName": "io.github.carlosiwakuraa/web2md-mcp-server",
   "description": "MCP server that fetches a URL locally and returns faithful GFM Markdown",
   "keywords": [
@@ -32,6 +32,7 @@
     "dist",
     "!dist/**/*.map",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
@@ -69,5 +70,11 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "tmp": "^0.2.7",
+    "@anthropic-ai/mcpb": {
+      "zod": "$zod"
+    }
   }
 }

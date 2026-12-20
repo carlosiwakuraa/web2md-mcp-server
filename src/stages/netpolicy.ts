@@ -1,5 +1,6 @@
 import dns from "node:dns";
 import net from "node:net";
+import { domainToASCII } from "node:url";
 import { Agent, type Dispatcher } from "undici";
 import { effectiveEnv } from "../env.js";
 import { Web2mdError } from "../errors.js";
@@ -108,6 +109,8 @@ function isNonPublicV6(g: number[]): boolean {
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true;
   // ::ffff:a.b.c.d (IPv4-mapeado): vale a regra do IPv4 embutido.
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) return isNonPublicV4(v4(g6, g7));
+  // ::ffff:0:a.b.c.d (IPv4-traduzido, SIIT, RFC 2765/6052): vale a regra do IPv4 embutido.
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) return isNonPublicV4(v4(g6, g7));
   // 64:ff9b::/96 (NAT64): IPv4 embutido; 64:ff9b:1::/48 é de uso local.
   if (g0 === 0x64 && g1 === 0xff9b) {
     if (g2 === 1) return true;
@@ -115,8 +118,11 @@ function isNonPublicV6(g: number[]): boolean {
   }
   // 2002::/16 (6to4): IPv4 nos bits 16–47.
   if (g0 === 0x2002) return isNonPublicV4(v4(g1, g2));
-  // 2001::/32 (Teredo) e 2001:db8::/32 (documentação).
-  if (g0 === 0x2001 && (g1 === 0 || g1 === 0x0db8)) return true;
+  // 2001::/23 (blocos de propósito especial do IANA: Teredo, ORCHID, benchmarking etc.) e 2001:db8::/32 (documentação).
+  if (g0 === 0x2001 && (g1 < 0x0200 || g1 === 0x0db8)) return true;
+  // 3fff::/20 (documentação, RFC 9637) e 5f00::/16 (SRv6 SIDs, RFC 9602): não roteáveis na internet pública.
+  if (g0 === 0x3fff && g1 < 0x1000) return true;
+  if (g0 === 0x5f00) return true;
   // 100::/64 (descarte).
   if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
   if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 (ULA)
@@ -170,6 +176,19 @@ function truthy(value: string | undefined): boolean {
   return v === "1" || v === "true" || v === "yes" || v === "on";
 }
 
+/**
+ * Forma canônica de um nome de host para comparação com listas: minúsculas, sem colchetes, sem os pontos finais
+ * (todos: "localhost.." vale "localhost") e com IDN em punycode, como o parser de URL faz ("bücher.de" vira
+ * "xn--bcher-kva.de"). Devolve null para nome inválido ou com rótulo vazio (ex.: "a..b"), que deve ser recusado.
+ */
+export function canonicalHost(raw: string): string | null {
+  const s = raw.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (s === "" || s.includes("..") || s.startsWith(".")) return null;
+  if (s.includes(":")) return s; // IPv6 literal
+  const ascii = domainToASCII(s);
+  return ascii === "" ? null : ascii;
+}
+
 /** Lista separada por vírgula/espaço: aceita `exemplo.com`, `.exemplo.com`, `*.exemplo.com`, `https://exemplo.com/x` e `exemplo.com:8080` (porta ignorada). */
 export function parseHostList(raw: string | undefined): string[] {
   const value = effectiveEnv(raw);
@@ -182,8 +201,8 @@ export function parseHostList(raw: string | undefined): string[] {
     const bracket = /^\[([^\]]*)\](?::\d+)?$/.exec(item);
     if (bracket) item = bracket[1] ?? "";
     else if (item.split(":").length === 2) item = item.split(":")[0] ?? "";
-    item = item.replace(/^\*?\./, "").replace(/\.$/, "");
-    if (item) out.push(item);
+    const host = canonicalHost(item.replace(/^\*?\./, ""));
+    if (host) out.push(host);
   }
   return out;
 }
@@ -203,9 +222,6 @@ export function readNetworkPolicy(env: NodeJS.ProcessEnv = process.env, hooks: P
   };
 }
 
-function normalizeHost(hostname: string): string {
-  return hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-}
 
 function matchesHostList(host: string, list: string[]): boolean {
   return list.some((entry) => host === entry || host.endsWith(`.${entry}`));
@@ -228,7 +244,9 @@ function isLocalName(host: string): boolean {
  */
 export function checkDestination(url: URL, policy: NetworkPolicy): void {
   if (!policy.restricted) return;
-  const host = normalizeHost(url.hostname);
+  const host = canonicalHost(url.hostname);
+  // Nome com rótulo vazio ("localhost..", "a..b") não tem forma canônica: recusado (evita driblar as listas via proxy).
+  if (host === null) throw blockedError();
   if (policy.allowedHosts.length > 0 && !matchesHostList(host, policy.allowedHosts)) throw blockedError();
   if (policy.blockedHosts.length > 0 && matchesHostList(host, policy.blockedHosts)) throw blockedError();
   if (policy.blockPrivate) {

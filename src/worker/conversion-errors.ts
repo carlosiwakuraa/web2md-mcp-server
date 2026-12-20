@@ -42,5 +42,10 @@ export const conversionErrors = {
       code("CONVERSION_LIMIT"),
       "Servidor ocupado: há conversões demais na fila. Tente novamente em instantes.",
     ),
+  requestsBusy: () =>
+    new Web2mdError(
+      code("CONVERSION_LIMIT"),
+      "Servidor ocupado: há requisições demais em andamento. Tente novamente em instantes.",
+    ),
   aborted: () => new Web2mdError(code("CONVERSION_ABORTED"), "Conversão cancelada (prazo esgotado)."),
 };

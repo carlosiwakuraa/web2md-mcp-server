@@ -1,11 +1,14 @@
 name: Release
 
 # A cada push na master (ou execução manual NA master): se a versão do package.json ainda
-# não tem tag v<versão>, o pipeline roda em 4 jobs com privilégios mínimos:
+# não tem tag v<versão>, o pipeline roda em 6 jobs com privilégios mínimos:
 #
 #   detect  -> lê a versão, confere a consistência e vê se a tag já existe (sem segredos)
-#   build   -> npm ci --ignore-scripts, build, testes, npm pack, .mcpb, SHA256SUMS e
-#              attestations (sem segredos; GITHUB_TOKEN só leitura)
+#   test    -> npm ci --ignore-scripts, build e testes (só leitura; não gera artefatos)
+#   build   -> checkout limpo, npm ci --ignore-scripts, build, npm pack, .mcpb e SHA256SUMS
+#              (só leitura, SEM id-token: nenhuma dependência consegue pedir token OIDC)
+#   attest  -> só baixa os artefatos, confere os checksums e assina a provenance
+#              (id-token/attestations; não executa código do repositório nem dependências)
 #   publish -> environment "npm-release" (revisor obrigatório); publica o tarball EXATO
 #              do build no npm com provenance; é o único passo com o NPM_TOKEN
 #   release -> cria a tag e o GitHub Release com o tarball, o .mcpb e o SHA256SUMS
@@ -98,18 +101,14 @@ jobs:
             fi
           done
 
-  build:
+  # Testes num job separado: o código das devDependencies de teste (vitest/vite etc.) não roda
+  # no mesmo runner que gera os artefatos, então não consegue adulterar o dist/ antes do pack.
+  test:
     needs: detect
     if: github.ref == 'refs/heads/master' && needs.detect.outputs.release == 'true'
     runs-on: ubuntu-latest
-    # Sem segredos. id-token + attestations só para assinar a provenance dos artefatos
-    # (os passos de build/teste abaixo não recebem o token do GITHUB_TOKEN no .git/config).
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-    outputs:
-      tarball: ${{ steps.pack.outputs.tarball }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,7 +116,6 @@ jobs:
           persist-credentials: false
 
       # Node 22: o Vitest 4 (rolldown) exige Node ^20.19 || >=22.12 para os testes; o pacote em si roda em >=20.18.1.
-      # Sem cache do npm de propósito: pipeline de release não restaura caches compartilhados.
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -131,6 +129,34 @@ jobs:
 
       - name: Testes
         run: npm test
+
+  build:
+    needs: [detect, test]
+    if: github.ref == 'refs/heads/master' && needs.detect.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    # Sem segredos e SEM id-token: o build executa devDependencies (tsc, mcpb), que assim não
+    # conseguem obter token OIDC para forjar provenance. A assinatura fica no job `attest`.
+    permissions:
+      contents: read
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sem cache do npm de propósito: pipeline de release não restaura caches compartilhados.
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Instalar dependências (sem scripts de ciclo de vida)
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
 
       - name: Gerar o tarball do npm
         id: pack
@@ -157,13 +183,6 @@ jobs:
           sha256sum "$TARBALL" web2md.mcpb > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Attestation de provenance (tarball e .mcpb)
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            release-assets/*.tgz
-            release-assets/web2md.mcpb
-
       - name: Enviar os artefatos
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -172,8 +191,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish:
+  # Único job com id-token/attestations: não faz checkout nem instala dependências, então nenhum
+  # código de terceiros roda com permissão de assinar.
+  attest:
     needs: [detect, build]
+    if: github.ref == 'refs/heads/master' && needs.detect.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Baixar os artefatos do build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Conferir os checksums
+        working-directory: release-assets
+        run: sha256sum --check SHA256SUMS
+
+      - name: Attestation de provenance (tarball e .mcpb)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-assets/*.tgz
+            release-assets/web2md.mcpb
+
+  publish:
+    needs: [detect, build, attest]
     if: github.ref == 'refs/heads/master' && needs.detect.outputs.release == 'true'
     runs-on: ubuntu-latest
     # Revisor obrigatório + restrição à master configurados no environment (ver README).
@@ -220,7 +267,7 @@ jobs:
           fi
 
   release:
-    needs: [detect, build, publish]
+    needs: [detect, build, attest, publish]
     if: github.ref == 'refs/heads/master' && needs.detect.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:

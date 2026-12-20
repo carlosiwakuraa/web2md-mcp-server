@@ -46,6 +46,13 @@ function recorder(steps: Array<(url: string) => Response>) {
 
 describe("isPrivateAddress", () => {
   it.each([
+    "::ffff:0:7f00:1", // IPv4-traduzido (SIIT) -> 127.0.0.1
+    "::ffff:0:a00:1", // -> 10.0.0.1
+    "2001:10::1", // ORCHID
+    "2001:20::1", // ORCHIDv2
+    "2001:2::1", // benchmarking
+    "3fff::1", // documentação (RFC 9637)
+    "5f00::1", // SRv6 SIDs
     "127.0.0.1",
     "127.255.255.254",
     "10.1.2.3",
@@ -211,6 +218,23 @@ describe("com proxy configurado", () => {
     expect(calls).toEqual(["https://example.com/"]);
     await closeProxyDispatchers();
   });
+
+  it("nomes com vários pontos finais ou rótulo vazio não driblam as regras de nome via proxy", async () => {
+    const env = { ...BLOCK, WEB2MD_BLOCKED_HOSTS: "evil.com", HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9" } as NodeJS.ProcessEnv;
+    const { calls, fetchImpl } = recorder([ok]);
+    for (const bad of [
+      "http://localhost../",
+      "http://localhost.../",
+      "http://metadata.google.internal../computeMetadata/v1/",
+      "http://evil.com../",
+      "http://www.evil.com.../",
+    ]) {
+      const e = await failure(fetchPage(bad, { fetchImpl, env }));
+      expect(e.message).toBe(BLOCKED_MESSAGE);
+    }
+    expect(calls).toHaveLength(0);
+    await closeProxyDispatchers();
+  });
 });
 
 // ------------------------------------------------------------------ allowlist / blocklist
@@ -254,6 +278,15 @@ describe("allowlist e blocklist de hosts", () => {
     await fetchPage("https://bom.com/", { fetchImpl, env });
     await fetchPage("https://naoruim.com/", { fetchImpl, env });
     expect(calls).toEqual(["https://bom.com/", "https://naoruim.com/"]);
+  });
+
+  it("entradas IDN (Unicode) casam com o host em punycode da URL", async () => {
+    const env = { WEB2MD_BLOCKED_HOSTS: "bücher.de" } as NodeJS.ProcessEnv;
+    const { calls, fetchImpl } = recorder([ok]);
+    await failure(fetchPage("https://bücher.de/", { fetchImpl, env }));
+    await failure(fetchPage("https://xn--bcher-kva.de/", { fetchImpl, env }));
+    expect(calls).toHaveLength(0);
+    expect(parseHostList("Bücher.DE., *.münchen.de")).toEqual(["xn--bcher-kva.de", "xn--mnchen-3ya.de"]);
   });
 });
 
