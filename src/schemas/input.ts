@@ -13,6 +13,14 @@ export const httpUrl = z
     message: "A URL deve começar com http:// ou https://",
   });
 
+/** prefer_markdown, compartilhado pela tool de URL única e pela de lote. */
+export const preferMarkdown = z
+  .boolean()
+  .default(false)
+  .describe(
+    'Se true, tenta antes a versão Markdown que o próprio site publica (/a/b -> /a/b.md; /a/b/ -> /a/b/index.md e /a/b.md). Só é aceita se vier como Markdown (text/markdown ou text/plain que não seja HTML); senão (404, HTML etc.) a URL pedida é convertida normalmente. Quando a variante é usada, o frontmatter traz source: native-markdown, url com a variante e requested_url com a URL pedida. Padrão false.',
+  );
+
 export const InputSchema = z
   .object({
     url: httpUrl.describe(
@@ -62,6 +70,7 @@ export const InputSchema = z
       .describe(
         'Se true (padrão), devolve o Markdown completo no contexto do modelo com paginação via max_chars/start_index. Se false, salva o arquivo em disco e devolve apenas metadados (url, título, tamanho, caminho) — útil para fetch em lote ou quando o conteúdo será lido depois por uma ferramenta de arquivo. Use false quando o usuário só pedir para salvar, baixar ou exportar a página, sem perguntar nada sobre o conteúdo.',
       ),
+    prefer_markdown: preferMarkdown,
   })
   .strict();
 

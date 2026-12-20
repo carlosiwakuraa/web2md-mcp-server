@@ -2,6 +2,11 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
+## v1.6.0 (em desenvolvimento)
+
+- **Tool `web2md_site_index`:** lê o `llms.txt` (ou, com `full=true`, o `llms-full.txt`) do site, tentando antes o subcaminho de docs (`/docs/llms.txt`), e devolve o texto no envelope de conteúdo não confiável mais um índice estruturado (título, resumo, seções e links absolutos, até 500). Soft 404 em HTML conta como ausente, e a busca usa a mesma política de rede, proxy, retry e limites das outras tools (ver [Índice do site](README.md#índice-do-site-llmstxt)).
+- **`prefer_markdown`:** na tool de URL única e no lote, tenta antes a versão `.md` que o site publica (`/a/b.md`, `/a/b/index.md`). A variante só vale se vier como Markdown; senão a URL pedida é convertida como sempre. O frontmatter registra a variante em `url` e a URL pedida em `requested_url` (o mesmo vale para a regra do `developer.apple.com`, que passa a usar esse mecanismo genérico). Padrão `false`: nada muda para quem não usa (ver [Markdown nativo do site](README.md#markdown-nativo-do-site-prefer_markdown)).
+
 ## v1.5.0
 
 - **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](README.md#trazer-ou-não-o-conteúdo-ao-contexto)).

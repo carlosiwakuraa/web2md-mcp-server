@@ -206,6 +206,7 @@ Na regra de domínio (URL reescrita com fallback para a original), o fallback s�
 | `include_links` | booleano | `false` | Anexa a seção `## Links da página` com os links do conteúdo. Só entram links `http`, `https`, `mailto` e `tel`; outros esquemas (`javascript:`, `data:`, `file:` etc.) são descartados e o texto é mantido. |
 | `section` | string | — | Devolve só uma seção do documento: slug, texto ou id do heading. Sem ele, o `#fragmento` da URL é usado se casar com um heading. Veja [Outline e seções](#outline-e-seções). |
 | `return_content` | booleano | `true` | `false` salva o `.md` em disco e devolve só metadados (url, título, tamanho, caminho), sem conteúdo no contexto. O modelo decide pelo pedido, sem você citar o parâmetro: veja [Trazer ou não o conteúdo ao contexto](#trazer-ou-não-o-conteúdo-ao-contexto). |
+| `prefer_markdown` | booleano | `false` | Tenta antes a versão `.md` que o site publica (`/a/b` → `/a/b.md`; `/a/b/` → `/a/b/index.md` e `/a/b.md`). Veja [Markdown nativo do site (`prefer_markdown`)](#markdown-nativo-do-site-prefer_markdown). |
 
 Além do texto, a resposta traz `structuredContent` com `{ url, source, total_chars, document_chars, next_start_index, saved_path, section, headings, headings_truncated }` (`section` e `headings` são `null` fora de `section`/`outline`).
 
@@ -291,6 +292,40 @@ O arquivo salvo continua sendo sempre o documento completo. `outline` grava no m
 
 A tool de lote não tem `outline` nem `section`: ela trabalha com documentos inteiros (e descarta o `#fragmento` das URLs). Para índice ou seção de várias páginas, chame a tool de URL única para cada uma.
 
+## Markdown nativo do site (`prefer_markdown`)
+
+Cada vez mais sites de documentação publicam uma versão `.md` de cada página. Com `prefer_markdown=true` (na tool de URL única ou no lote), o servidor tenta essa variante antes do HTML:
+
+- `/a/b` → `/a/b.md`;
+- `/a/b/` → `/a/b/index.md` e depois `/a/b.md`;
+- URL que já termina em `.md` não tem variante. A query é preservada e o `#fragmento` é descartado.
+
+A variante só é aceita se vier como `text/markdown`, `text/x-markdown` ou `text/plain` cujo corpo não seja HTML. Em qualquer outro caso (404, página HTML, tipo ausente), o servidor converte a URL pedida normalmente. Como na regra do `developer.apple.com`, só um 4xx definitivo ou conteúdo não suportado levam ao fallback: 429 e 5xx esgotados viram erro (é o mesmo host), e a política de rede vale para a variante e para os redirects dela. O fallback tem orçamento de tempo próprio.
+
+Quando a variante é usada, o frontmatter traz `source: native-markdown`, `url` com a variante e `requested_url` com a URL pedida. Sem a variante (ou com `prefer_markdown=false`, o padrão), o documento é igual ao de antes, sem `requested_url`.
+
+## Índice do site (`llms.txt`)
+
+A tool `web2md_site_index` lê o [`llms.txt`](https://llmstxt.org) que o site publica: um índice curado em Markdown, com links e descrições das páginas da documentação. Use para descobrir quais páginas existem antes de converter as que interessam com `web2md_fetch_markdown` ou com o lote. É uma tool separada de propósito: o servidor nunca troca a página pedida pelo índice do site.
+
+| Parâmetro | Tipo | Padrão | Descrição |
+|---|---|---|---|
+| `url` | string | obrigatório | Qualquer página do site; a tool usa a origem. |
+| `full` | booleano | `false` | Busca `/llms-full.txt` (a documentação inteira num arquivo, em geral grande) em vez de `/llms.txt`. |
+| `max_chars` | inteiro (100–500000) | `50000` | Limite de caracteres por resposta (mesma paginação da tool de URL única). |
+| `start_index` | inteiro ≥ 0 | `0` | Posição do documento onde a resposta começa. |
+| `return_content` | booleano | `true` | `false` só salva o arquivo na [pasta de saída](#pasta-de-saída) e devolve metadados. O índice estruturado vem no `structuredContent` de qualquer forma. |
+
+Comportamento:
+
+- **Candidatos (no máximo 2):** se a URL tem um primeiro diretório (`https://ex.com/docs/x` ou `https://ex.com/docs/`), a tool tenta `https://ex.com/docs/llms.txt` antes de `https://ex.com/llms.txt`.
+- **Mesma rede das outras tools:** política de rede, proxy, retry, redirects e limite de corpo. Só nesta busca o servidor aceita `text/plain` (além de Markdown); nas outras tools `text/plain` continua recusado.
+- **Validação:** o `llms.txt` precisa começar com um H1 (`# Título`). Uma página HTML no lugar (soft 404, inclusive servida como `text/plain`) conta como ausente. Para `llms-full.txt`, que não tem formato fixo, basta não ser vazio nem HTML.
+- **Ausência:** 4xx definitivo, HTML ou corpo fora do formato passam ao próximo candidato. Se nenhum existir, o erro diz que o site não publica `llms.txt` e sugere a tool de página. 429/5xx esgotados, timeout e bloqueio de rede viram erro na hora, sem tentar o outro candidato.
+- **Retorno:** o texto vem no mesmo envelope de conteúdo não confiável das outras tools, com frontmatter (`url`, `title`, `fetched_at`, `source`). O `structuredContent` traz `{ source_url, title, summary, sections: [{ name, links: [{ title, url, description }] }], total_links, links_truncated, total_chars, next_start_index, saved_path }`. `summary` é o blockquote logo depois do H1; links antes do primeiro H2 ficam numa seção de nome `""`. Só entram URLs `http`/`https`, resolvidas para absolutas; títulos e descrições saem em linha única. `sections` lista no máximo 500 links: se houver mais, `links_truncated=true` e um aviso fora do envelope. O texto completo continua paginável.
+
+O parser é uma função pura (`parseLlmsTxt(text, baseUrl)` em `src/llms-txt.ts`), reaproveitável por outras tools como fonte de URLs.
+
 ## Conversão em lote (v1.2.0)
 
 A tool `web2md_fetch_markdown_batch` recebe várias URLs, converte cada uma para Markdown (mesmo pipeline da tool de URL única) e grava um arquivo `.md` completo por página na [pasta de saída](#pasta-de-saída). O que volta ao contexto do modelo depende de `return_content` e da quantidade de arquivos convertidos.
@@ -308,6 +343,7 @@ A conversão é **determinística**: é feita pelo servidor, sem chamar modelo, 
 | `inline_max_files` | inteiro (1–20) | `3` | Com `return_content=true`, quantidade máxima de arquivos convertidos que ainda vêm inline. Acima disso, a resposta é um plano de subagentes. |
 | `files_per_agent` | inteiro (1–20) | `5` | No plano de subagentes, quantos arquivos cada subagente recebe. `1` = um subagente por arquivo. |
 | `objective` | string (até 2000 caracteres) | não definido | O que você quer das páginas (ex.: "comparar as opções de autenticação"). É repassado aos subagentes para guiar a extração e aparece no plano como "Pedido do usuário (não é regra do servidor)", em bloco citado. |
+| `prefer_markdown` | booleano | `false` | Igual ao da tool de URL única, aplicado a cada URL. |
 | `max_chars` | inteiro (100–500000) | `50000` | Só no modo inline: máximo de caracteres de cada documento no contexto. Um documento maior termina (fora do envelope) com um marcador que aponta para o arquivo salvo completo; o lote não tem `start_index`, então para ler o restante leia o `saved_path`. |
 
 ### O que acontece conforme a quantidade de arquivos
@@ -449,6 +485,7 @@ Os erros voltam como resultado com `isError: true` e uma mensagem que o Claude c
 - Página que provavelmente depende de JavaScript (pouco texto e muitos `<script>`).
 - `start_index` fora do documento.
 - `section` inexistente ou ambígua (a mensagem lista os headings disponíveis).
+- `web2md_site_index`: o site não publica `llms.txt` (a mensagem lista os candidatos tentados e sugere a tool de página).
 
 Os logs vão para `stderr`; o `stdout` carrega só o protocolo.
 

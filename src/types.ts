@@ -23,6 +23,8 @@ export interface ToolInput {
   section?: string;
   /** Fragmento da URL (`#x`) usado como seção quando `section` não vem (leniente: ignorado se não casar). */
   fragment?: string;
+  /** Tenta antes a variante `.md` da URL (Markdown nativo publicado pelo site). Padrão false. */
+  prefer_markdown?: boolean;
 }
 
 // ---------------------------------------------------------------- etapas 1-2
@@ -34,7 +36,7 @@ export interface FetchOptions {
   fetchImpl?: typeof fetch;
 }
 
-export type FetchResult =
+export type FetchResult = (
   | {
       kind: "native-markdown";
       /** URL final, depois de redirects. */
@@ -46,7 +48,11 @@ export type FetchResult =
       finalUrl: string;
       /** HTML já decodificado (header charset > <meta charset> > chardet). */
       html: string;
-    };
+    }
+) & {
+  /** URL pedida (sem fragmento), presente só quando o conteúdo veio de uma URL alternativa (variante .md). */
+  requestedUrl?: string;
+};
 
 // ---------------------------------------------------------------- etapas 3-4
 
@@ -91,6 +97,8 @@ export type Source = "html" | "native-markdown";
 
 export interface Frontmatter {
   url: string;
+  /** URL pedida, quando o conteúdo veio de uma variante (`url` é a variante usada). */
+  requested_url?: string;
   canonical?: string;
   title?: string;
   description?: string;

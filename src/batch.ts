@@ -141,6 +141,7 @@ export async function handleBatch(input: BatchInput, deps: BatchDeps = {}): Prom
           start_index: 0,
           include_links: input.include_links,
           return_content: true,
+          ...(input.prefer_markdown ? { prefer_markdown: true } : {}),
         },
         abort.signal,
       );

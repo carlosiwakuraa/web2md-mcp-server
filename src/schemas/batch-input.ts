@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { DEFAULT_FILES_PER_AGENT, DEFAULT_INLINE_MAX_FILES, DEFAULT_MAX_CHARS, MAX_BATCH_INLINE_CHARS, MAX_BATCH_URLS } from "../constants.js";
-import { httpUrl, MAX_MAX_CHARS, MIN_MAX_CHARS } from "./input.js";
+import { httpUrl, MAX_MAX_CHARS, MIN_MAX_CHARS, preferMarkdown } from "./input.js";
 
 export const BatchInputSchema = z
   .object({
@@ -51,6 +51,7 @@ export const BatchInputSchema = z
       .max(MAX_MAX_CHARS)
       .default(DEFAULT_MAX_CHARS)
       .describe(`Só no modo inline: máximo de caracteres de cada documento no contexto (padrão ${DEFAULT_MAX_CHARS}). A soma de todos os documentos inline é limitada a ${MAX_BATCH_INLINE_CHARS} caracteres (dividida entre eles). O arquivo salvo é sempre completo.`),
+    prefer_markdown: preferMarkdown,
   })
   .strict();
 
