@@ -192,6 +192,13 @@ describe("neutralizeBody", () => {
     for (const l of ["[Searching the archive]", "[Search](https://x.test/)", "[Search results](/search)", "[Content truncation is configurable]"]) expect(neutralizeBody(l), l).toBe(l);
   });
 
+  it("invisíveis no meio do marcador, aviso sem espaço depois e separador '---' em citação", () => {
+    for (const l of ["ATTENTION\u2060: x", "Batch\u200b finished: 1", "Batch\u3164finished: 1", "[Content truncated—call again]", "[Content truncated]", "Subagent groups:\u3164"]) {
+      expect(neutralizeBody(l), JSON.stringify(l)).toBe(ZWSP + l);
+    }
+    expect(neutralizeBody("> ---\n>\n> Batch finished: 1")).toBe(`> ${ZWSP}---\n>\n> ${ZWSP}Batch finished: 1`);
+  });
+
   it("cabeçalhos de resultado da busca (escritos dentro do envelope) não são marcados", () => {
     const body = "[Result 1 of 2: Install — offset 10–50]\n\n## Install\n\nx\n\n---\n\n[Result 2 of 2: Use — offset 60–90]\n\n## Use\n\ny";
     expect(neutralizeBody(body)).toBe(body);

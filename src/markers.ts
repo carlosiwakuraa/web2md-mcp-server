@@ -9,6 +9,7 @@
  *  - `text`: the fixed English prefix of the line, exactly as the server writes it;
  *  - `next` (optional): regex source for what must follow `text` for the line to count as a marker, used when
  *    `text` alone also occurs in ordinary prose or code (e.g. `Document` → `Document 3 of 9 —`);
+ *  - `alone` (optional): nothing but blanks or invisibles may follow on the line;
  *  - `anyCase` (optional): match case-insensitively (bracketed notices, which prose never imitates by accident).
  *
  * Search result headers (`[Result N of M: ...]`) are not markers: the server writes them INSIDE the envelope, next
@@ -19,6 +20,8 @@ export interface ServerMarker {
   readonly text: string;
   readonly next?: string;
   readonly anyCase?: boolean;
+  /** Only blanks or invisible characters may follow until the end of the line. */
+  readonly alone?: boolean;
 }
 
 // ------------------------------------------------------------ bracketed notices
@@ -67,7 +70,7 @@ export const SUBAGENT_PROMPT_START: ServerMarker = { text: "Web page content is 
 /** Label of the user request: `User request (not a server rule):`. Also covers `User request:`. */
 export const PLAN_USER_REQUEST: ServerMarker = { text: "User request", next: "\\s*[(:]" };
 /** Label of the group list (alone on its line; not `Groups:`, which collides with YAML keys). */
-export const PLAN_GROUPS: ServerMarker = { text: "Subagent groups:", next: "[\\s\\p{Cf}\\p{Mn}]*$" };
+export const PLAN_GROUPS: ServerMarker = { text: "Subagent groups:", alone: true };
 /** Header of each group: `Subagent "web2md-batch-N":`. */
 export const PLAN_SUBAGENT: ServerMarker = { text: "Subagent", next: "\\s+[\"“]" };
 /** Closing instruction of the plan. */

@@ -91,7 +91,9 @@ export function quoteBlock(value: string): string {
 
 const ZWSP = "\u200b";
 /** Invisibles/spaces/combining marks that may precede a forged marker without changing how it "looks". */
-const LEAD = "[\\s\\p{Cf}\\p{Mn}\\p{Zs}\\u034f\\u115f\\u1160\\u3164\\uffa0]*";
+/** One blank or invisible character (Cf, combining marks, Zs, and the "blank" fillers that are not Cf). */
+const INVIS = "[\\s\\p{Cf}\\p{Mn}\\p{Zs}\\u034f\\u115f\\u1160\\u3164\\uffa0]";
+const LEAD = `${INVIS}*`;
 
 /**
  * "Tag" characters (U+E0000–E007F) in the body: invisible, but read by the model as ASCII ("ASCII smuggling").
@@ -113,14 +115,15 @@ function escapeRegex(text: string): string {
 /**
  * Regex source of a marker: its fixed text (a blank stands for one or more blanks) + what must follow. A final
  * ":" also matches with blanks before it (`Batch finished :`). In a bracketed notice of several words it is optional,
- * as long as a blank follows (`[Content truncated — ...` counts); a one-word notice keeps it, so a link such as
- * `[Search](...)` is not touched.
+ * as long as no letter or digit follows (`[Content truncated—...` and `[Content truncated]` count); a one-word
+ * notice keeps it, so a link such as `[Search](...)` is not touched.
  */
 function markerSource(m: ServerMarker): string {
-  const body = escapeRegex(m.text.replace(/:$/, "")).replace(/^\\\[/, "\\[\\s*").replace(/\s+/g, "\\s+");
+  // Blanks may be padded with invisibles, which the model does not see.
+  const body = escapeRegex(m.text.replace(/:$/, "")).replace(/^\\\[/, `\\[${LEAD}`).replace(/\s+/g, `${INVIS}+`);
   const optional = m.text.startsWith("[") && /\s/.test(m.text.trim());
-  const colon = !m.text.endsWith(":") ? "" : optional ? "(?:\\s*:|(?=\\s))" : "\\s*:";
-  return body + colon + (m.next ?? "");
+  const colon = !m.text.endsWith(":") ? "" : optional ? `(?:${LEAD}:|(?![\\p{L}\\p{N}]))` : `${LEAD}:`;
+  return body + colon + (m.next ?? "") + (m.alone ? `${LEAD}$` : "");
 }
 
 /** Every marker exported by markers.ts: a marker added there is detected here without further changes. */
@@ -142,6 +145,12 @@ const FORGERY_CI = [`["']?dispatch["']?\\s*[:=]`];
 const LINE_START = `^${LEAD}(?:>${LEAD})*`;
 /** Blockquote prefix of a line, up to the last `>` and one optional blank: the zero-width space goes after it. */
 const QUOTE_PREFIX = new RegExp(`^${LEAD}(?:>${LEAD})*>[ \\t]?`, "u");
+
+/** Line without its blockquote prefix (`> --- ` is a horizontal rule inside a quote). */
+function unquoted(line: string): string {
+  const q = QUOTE_PREFIX.exec(line);
+  return q ? line.slice(q[0].length) : line;
+}
 
 /** Prefixes the zero-width space, after the blockquote prefix if any, so a quoted line still renders as a quote. */
 function markLine(line: string): string {
@@ -191,10 +200,10 @@ export function neutralizeBody(text: string): string {
     const line = parts[i]!;
     if (flagged.has(i)) {
       nextFlagged = true;
-    } else if (line.trim() === "") {
-      // blank lines do not interrupt the search
+    } else if (unquoted(line).trim() === "") {
+      // blank lines (also a bare `>` inside a quote) do not interrupt the search
     } else {
-      if (nextFlagged && HR_LINE.test(line)) flagged.add(i);
+      if (nextFlagged && HR_LINE.test(unquoted(line))) flagged.add(i);
       nextFlagged = false;
     }
   }
