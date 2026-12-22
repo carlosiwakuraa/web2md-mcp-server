@@ -12,7 +12,7 @@ Na v1.6.0 entra a tool `web2md_crawl`, que baixa várias páginas de um site a p
 
 As descrições e mensagens do servidor são em inglês, mas você pode fazer os pedidos em qualquer idioma.
 
-As novidades de cada versão estão no [CHANGELOG](CHANGELOG.md).
+As novidades de cada versão estão no [CHANGELOG](CHANGELOG.pt-BR.md).
 
 ## Instalação
 
@@ -573,7 +573,7 @@ O que o mantenedor precisa ativar no GitHub (Settings). O workflow não consegue
 - **Environment `npm-release`** (Settings > Environments): "Required reviewers" com o mantenedor, e "Deployment branches and tags" restrito à `master`. Sem este environment o job `publish` não tem acesso ao secret.
 - **Secret `NPM_TOKEN` apenas nesse environment:** use um token granular do npm (permissão de publicar só neste pacote/escopo, com expiração) e não o cadastre como secret do repositório.
 - **Migração futura para npm Trusted Publishing (OIDC):** depois que o pacote existir no npm (a primeira publicação precisa do token), configure o Trusted Publisher do pacote em npmjs.com (repositório `carlosiwakuraa/web2md-mcp-server`, workflow `release.yml`, environment `npm-release`), garanta npm >= 11.5.1 no job `publish` (por exemplo `npm install -g npm@^11.5.1`), remova o `NPM_TOKEN` e o `NODE_AUTH_TOKEN` e apague o secret.
-- Recomendados: Dependabot alerts e security updates, secret scanning com push protection, e "Private vulnerability reporting" (usado pelo `SECURITY.md`).
+- Recomendados: Dependabot alerts e security updates, secret scanning com push protection, e "Private vulnerability reporting" (usado pelo `SECURITY.md`; versão em português em `SECURITY.pt-BR.md`).
 
 ### MCP Registry (próximo passo)
 

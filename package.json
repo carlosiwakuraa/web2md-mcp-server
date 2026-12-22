@@ -34,6 +34,7 @@
     "README.md",
     "README.pt-BR.md",
     "CHANGELOG.md",
+    "CHANGELOG.pt-BR.md",
     "LICENSE"
   ],
   "scripts": {
