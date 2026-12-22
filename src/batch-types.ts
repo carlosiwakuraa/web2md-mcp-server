@@ -1,4 +1,4 @@
-/** Tipos compartilhados da tool de lote (v1.2). */
+/** Shared types of the batch tool (v1.2). */
 import type * as z from "zod/v4";
 import type { PipelineResult as FullPipelineResult } from "./pipeline.js";
 import type { BatchGroupSchema, BatchItemSchema, BatchOutputSchema } from "./schemas/batch-input.js";
@@ -9,27 +9,27 @@ export type BatchGroup = z.infer<typeof BatchGroupSchema>;
 export type BatchStructured = z.infer<typeof BatchOutputSchema>;
 export type BatchDispatch = BatchStructured["dispatch"];
 
-/** Documento a exibir inline. */
+/** Document to show inline. */
 export interface InlineDoc {
   slug: string;
   url: string;
-  /** Corpo já truncado em max_chars (não confiável: vai dentro do envelope). */
+  /** Body already truncated to max_chars (untrusted: goes inside the envelope). */
   text: string;
-  /** Marcador de truncamento do servidor (vai fora do envelope), ou null. */
+  /** Server truncation marker (goes outside the envelope), or null. */
   marker: string | null;
 }
 
 export type PipelineResult = FullPipelineResult;
 
 export interface BatchDeps {
-  /** Padrão: runPipeline com timeout limitado ao tempo restante do prazo do lote. `signal` aborta ao estourar o prazo. */
+  /** Default: runPipeline with the timeout limited to the time left in the batch deadline. `signal` aborts when the deadline is exceeded. */
   run?: (input: ToolInput, signal?: AbortSignal) => Promise<PipelineResult>;
-  /** Padrão: saveConversion gravando em `outputDir`. */
+  /** Default: saveConversion writing to `outputDir`. */
   save?: (document: string, pageUrl: string, mode: Mode, selectorTag?: string) => Promise<string>;
-  /** Padrão: BATCH_CONCURRENCY. */
+  /** Default: BATCH_CONCURRENCY. */
   concurrency?: number;
-  /** Padrão: resolveOutputDir(). Pasta onde o `save` padrão grava; é também o `output_dir` informado no resultado. */
+  /** Default: resolveOutputDir(). Folder where the default `save` writes; it is also the `output_dir` reported in the result. */
   outputDir?: string;
-  /** Padrão: BATCH_DEADLINE_MS. Prazo global do lote, em milissegundos. */
+  /** Default: BATCH_DEADLINE_MS. Global batch deadline, in milliseconds. */
   deadlineMs?: number;
 }

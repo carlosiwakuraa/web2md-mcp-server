@@ -3,10 +3,10 @@ import { capWhitespaceRuns, collapseLineBreaks } from "../text-util.js";
 import type { RuleRegistrar } from "../types.js";
 
 /**
- * Matemática: MathML, KaTeX, MathJax v2/v3 e Wikipedia (mwe-math) -> `$tex$` / `$$\ntex\n$$`.
- * O TeX só é neutralizado (ver `neutralizeTex`) onde poderia quebrar o contexto `$...$`/`$$...$$`
- * ou injetar Markdown/HTML na página; fórmulas comuns saem intactas. Prioridade da fonte do TeX:
- * <annotation encoding="application/x-tex"> > data-latex > MathML convertido > alttext/aria-label > texto.
+ * Math: MathML, KaTeX, MathJax v2/v3 and Wikipedia (mwe-math) -> `$tex$` / `$$\ntex\n$$`.
+ * The TeX is only neutralized (see `neutralizeTex`) where it could break the `$...$`/`$$...$$` context
+ * or inject Markdown/HTML into the page; ordinary formulas come out intact. Priority of the TeX source:
+ * <annotation encoding="application/x-tex"> > data-latex > converted MathML > alttext/aria-label > text.
  */
 
 export interface MathInfo {
@@ -14,7 +14,7 @@ export interface MathInfo {
   display: boolean;
 }
 
-/** "ignore" = lixo duplicado (descartar); undefined = não é matemática (comportamento padrão). */
+/** "ignore" = duplicate junk (discard); undefined = not math (default behavior). */
 export type MathResult = MathInfo | "ignore" | undefined;
 
 const MATHJAX_V2_RENDERED = new Set([
@@ -57,7 +57,7 @@ function hasAncestor(el: Element, test: (a: Element) => boolean): boolean {
   return false;
 }
 
-/** Filtro barato: este elemento é a raiz de algum tipo de matemática? */
+/** Cheap filter: is this element the root of some kind of math? */
 export function isMathRoot(el: Element): boolean {
   const tag = tagOf(el);
   if (tag === "math" || tag === "mjx-container") return true;
@@ -77,7 +77,7 @@ export function isMathRoot(el: Element): boolean {
   );
 }
 
-// ---------------------------------------------------------------- MathML -> TeX (simples)
+// ---------------------------------------------------------------- MathML -> TeX (simple)
 
 function texEscapeChar(s: string): string {
   return s.replace(/[{}#%&_$]/g, (c) => `\\${c}`);
@@ -160,12 +160,12 @@ function mmlNode(n: Node): string {
   }
 }
 
-/** Conversão best-effort de MathML sem anotação TeX. Devolve "" se nada útil sai. */
+/** Best-effort conversion of MathML without a TeX annotation. Returns "" if nothing useful comes out. */
 function mathmlToTex(math: Element): string {
   return mmlChildren(math).replace(/\s+/g, " ").trim();
 }
 
-// ---------------------------------------------------------------- extração
+// ---------------------------------------------------------------- extraction
 
 function annotationTex(root: Element): string | null {
   const list = root.querySelectorAll("annotation");
@@ -269,8 +269,8 @@ function prevHasClass(el: Element, name: string): boolean {
 }
 
 /**
- * Interpreta um elemento como matemática. Não recursivo: a regra do Turndown
- * substitui o elemento inteiro, então descendentes (ex.: `.katex-html`) nunca são visitados.
+ * Interprets an element as math. Not recursive: the Turndown rule
+ * replaces the whole element, so descendants (e.g. `.katex-html`) are never visited.
  */
 export function extractMath(el: Element): MathResult {
   const tag = tagOf(el);
@@ -285,12 +285,12 @@ export function extractMath(el: Element): MathResult {
 
   if (hasClass(el, "katex-html")) return "ignore";
 
-  // MathJax v2: preview e saída renderizada duplicam o <script type="math/tex">.
+  // MathJax v2: the preview and the rendered output duplicate the <script type="math/tex">.
   if (hasClass(el, "mathjax_preview")) return nextScriptTex(el) ? "ignore" : undefined;
   if (classTokens(el).some((t) => MATHJAX_V2_RENDERED.has(t)) && tag !== "mjx-container") {
     if (nextScriptTex(el) || prevHasClass(el, "mathjax_preview")) return "ignore";
     if (el.querySelector("math")) {
-      /* segue: tratado como contêiner abaixo */
+      /* continues: treated as a container below */
     } else {
       return undefined;
     }
@@ -309,7 +309,7 @@ export function extractMath(el: Element): MathResult {
   const display = hasClass(el, "katex-display") || isDisplayContext(el);
   let raw = texFromContainer(el);
   if (raw === null) {
-    // Sem nada melhor: texto visível, ignorando a cópia visual do KaTeX.
+    // Nothing better: visible text, ignoring KaTeX's visual copy.
     const mathEl = firstMath(el);
     raw = ((mathEl ?? el).textContent ?? "").trim();
   }
@@ -318,7 +318,7 @@ export function extractMath(el: Element): MathResult {
   return { tex, display };
 }
 
-/** Escapa cada `$` que não está precedido de uma contrabarra "ativa" (número ímpar de `\`). */
+/** Escapes each `$` that is not preceded by an "active" backslash (odd number of `\`). */
 function escapeDollars(tex: string): string {
   if (!tex.includes("$")) return tex;
   let out = "";
@@ -331,23 +331,23 @@ function escapeDollars(tex: string): string {
   return out;
 }
 
-/** Linha que o Markdown (ou o nosso parser de headings/cercas) leria como estrutura de bloco. */
+/** Line that Markdown (or our heading/fence parser) would read as block structure. */
 function startsBlockSyntax(line: string): boolean {
   const t = line.trimStart();
   if (t === "") return false;
   if (t[0] === "#" || t[0] === "`" || t[0] === "~") return true;
-  return /^(?:-+|=+)\s*$/.test(t); // sublinhado setext / hr
+  return /^(?:-+|=+)\s*$/.test(t); // setext underline / hr
 }
 
 /**
- * TeX seguro para ser emitido entre `$`/`$$`. Só mexe no que não é TeX legítimo
- * ou é neutro em modo matemático:
- *  - `$` solto vira `\$` (senão fecharia o contexto e o resto da página viraria Markdown);
- *  - `](` ganha um `{}` no meio (não forma link Markdown) e `<` seguido de letra, `/`, `!` ou `?`
- *    ganha um espaço quando há `>` adiante (não forma tag/autolink HTML) — espaços não contam em math;
- *  - contrabarra solitária no fim (escaparia o `$` de fechamento) é descartada;
- *  - quebras de linha: inline vira uma linha; display perde linhas em branco (um parágrafo
- *    encerraria o bloco) e linhas que começariam `#`, cerca de código ou `---` ganham um `{}` na frente.
+ * TeX that is safe to emit between `$`/`$$`. Only touches what is not legitimate TeX
+ * or is neutral in math mode:
+ *  - a stray `$` becomes `\$` (otherwise it would close the context and the rest of the page would become Markdown);
+ *  - `](` gets a `{}` in the middle (does not form a Markdown link) and `<` followed by a letter, `/`, `!` or `?`
+ *    gets a space when there is a `>` ahead (does not form an HTML tag/autolink) — spaces do not count in math;
+ *  - a lone backslash at the end (it would escape the closing `$`) is discarded;
+ *  - line breaks: inline becomes a single line; display loses blank lines (a paragraph
+ *    would end the block) and lines that would start with `#`, a code fence or `---` get a `{}` in front.
  */
 export function neutralizeTex(raw: string, display: boolean): string {
   let tex = capWhitespaceRuns(raw).replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, " ");
@@ -374,7 +374,7 @@ export function formatMath(info: MathInfo, forceInline = false): string {
   return `$${tex}$`;
 }
 
-// ---------------------------------------------------------------- registro
+// ---------------------------------------------------------------- registration
 
 export const registerMathRules: RuleRegistrar = (td: TurndownService, _ctx) => {
   td.addRule("web2md-math", {
@@ -387,8 +387,8 @@ export const registerMathRules: RuleRegistrar = (td: TurndownService, _ctx) => {
     },
   });
 
-  // Turndown decide "blank" antes das regras: um mjx-container só com SVG pareceria vazio.
-  // Embrulha o blankRule para não descartar matemática que tem TeX em atributos.
+  // Turndown decides "blank" before the rules: an mjx-container with only SVG would look empty.
+  // Wraps blankRule so as not to discard math that has TeX in attributes.
   const rules = (td as unknown as { rules?: { blankRule?: { replacement: (c: string, n: Node, o: unknown) => string } } }).rules;
   const blank = rules?.blankRule;
   if (blank && typeof blank.replacement === "function") {

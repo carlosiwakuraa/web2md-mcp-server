@@ -98,8 +98,8 @@ describe("fetchPage: retry", () => {
     const { calls, fetchImpl } = sequence([() => status(429, { "retry-after": "120" }), ok]);
     const e = await failure(fetchPage("https://example.com/x", { fetchImpl, ...h }));
     expect(e.code).toBe("HTTP_ERROR");
-    expect(e.message.startsWith("Erro HTTP 429 ao acessar https://example.com/x")).toBe(true);
-    expect(e.message).toContain("aguardar 120 s");
+    expect(e.message.startsWith("HTTP error 429 while accessing https://example.com/x")).toBe(true);
+    expect(e.message).toContain("asked to wait 120 s");
     expect(calls).toHaveLength(1);
     expect(h.sleeps).toEqual([]);
   });
@@ -133,7 +133,7 @@ describe("fetchPage: retry", () => {
     const { calls, fetchImpl } = sequence([() => status(503)]);
     const e = await failure(fetchPage("https://example.com/x", { fetchImpl, ...h }));
     expect(e.code).toBe("HTTP_ERROR");
-    expect(e.message).toBe("Erro HTTP 503 ao acessar https://example.com/x");
+    expect(e.message).toBe("HTTP error 503 while accessing https://example.com/x");
     expect(calls).toHaveLength(3);
     expect(h.sleeps).toHaveLength(2);
   });

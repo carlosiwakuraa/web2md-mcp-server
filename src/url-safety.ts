@@ -1,12 +1,12 @@
 /**
- * Allowlist de esquemas para tudo que a conversão emite como href/src.
+ * Allowlist of schemes for everything the conversion emits as href/src.
  *
- * As funções recebem a URL JÁ RESOLVIDA (saída de `ctx.resolveUrl`, que usa
- * `new URL(valor, base)`): o parser de URL do WHATWG remove tabs, quebras e
- * controles C0 iniciais antes de extrair o esquema, então `java&#9;script:`,
- * `\x01javascript:` e `JaVaScRiPt:` já chegam aqui como `javascript:` e caem
- * fora da allowlist. Um valor que não é URL absoluta válida é descartado (a
- * única exceção são fragmentos `#x`, que não têm esquema).
+ * The functions receive the ALREADY RESOLVED URL (output of `ctx.resolveUrl`, which uses
+ * `new URL(value, base)`): the WHATWG URL parser removes tabs, line breaks and
+ * leading C0 controls before extracting the scheme, so `java&#9;script:`,
+ * `\x01javascript:` and `JaVaScRiPt:` already arrive here as `javascript:` and fall
+ * outside the allowlist. A value that is not a valid absolute URL is discarded (the
+ * only exception is `#x` fragments, which have no scheme).
  */
 
 const LINK_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
@@ -21,7 +21,7 @@ function parseAbsolute(value: string): URL | null {
   }
 }
 
-/** href seguro (http, https, mailto, tel ou fragmento) ou null se o link deve ser descartado. */
+/** Safe href (http, https, mailto, tel or fragment) or null if the link must be discarded. */
 export function safeLinkHref(resolved: string): string | null {
   const v = resolved.trim();
   if (v === "") return null;
@@ -30,14 +30,14 @@ export function safeLinkHref(resolved: string): string | null {
   return u && LINK_SCHEMES.has(u.protocol) ? v : null;
 }
 
-/** URL segura para video/audio/iframe (só http/https) ou null. */
+/** Safe URL for video/audio/iframe (http/https only) or null. */
 export function safeMediaUrl(resolved: string): string | null {
   const v = resolved.trim();
   const u = v === "" ? null : parseAbsolute(v);
   return u && MEDIA_SCHEMES.has(u.protocol) ? v : null;
 }
 
-/** src seguro para imagem: http/https ou `data:image/*`; qualquer outra coisa vira null. */
+/** Safe src for images: http/https or `data:image/*`; anything else becomes null. */
 export function safeImageSrc(resolved: string): string | null {
   const v = resolved.trim();
   if (v === "") return null;

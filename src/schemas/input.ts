@@ -6,41 +6,41 @@ import { selectorFields } from "./selectors.js";
 export const MIN_MAX_CHARS = 100;
 export const MAX_MAX_CHARS = 500_000;
 
-/** Validador de URL http(s) compartilhado pela tool de URL única e pela de lote. */
+/** http(s) URL validator shared by the single-URL tool and the batch tool. */
 export const httpUrl = z
   .string()
-  .max(MAX_URL_LENGTH, { error: `A URL excede o limite de ${MAX_URL_LENGTH} caracteres`, abort: true })
+  .max(MAX_URL_LENGTH, { error: `The URL exceeds the limit of ${MAX_URL_LENGTH} characters`, abort: true })
   .url()
   .refine((value) => /^https?:\/\//i.test(value), {
-    message: "A URL deve começar com http:// ou https://",
+    message: "The URL must start with http:// or https://",
   });
 
-/** Uso do cache local de respostas HTTP (compartilhado com a tool de lote). */
+/** Use of the local HTTP response cache (shared with the batch tool). */
 export const CacheModeSchema = z
   .enum(["use", "refresh", "bypass"])
   .default("use")
   .describe(
-    'Cache local da resposta HTTP. "use" (padrão): dentro do TTL reaproveita a página já baixada sem rede (paginar com start_index ou pedir outline/section em sequência não baixa de novo); depois do TTL revalida com o servidor. "refresh": sempre revalida com o servidor antes de usar. "bypass": ignora o cache e não grava. Use "refresh" ou "bypass" quando o usuário pedir a versão mais recente da página.',
+    'Local cache of the HTTP response. "use" (default): within the TTL, reuses the already downloaded page without network access (paginating with start_index or requesting outline/section in sequence does not download it again); after the TTL, revalidates with the server. "refresh": always revalidates with the server before use. "bypass": ignores the cache and does not write to it. Use "refresh" or "bypass" when the user asks for the latest version of the page.',
   );
 
-/** prefer_markdown, compartilhado pela tool de URL única e pela de lote. */
+/** prefer_markdown, shared by the single-URL tool and the batch tool. */
 export const preferMarkdown = z
   .boolean()
   .default(false)
   .describe(
-    'Se true, tenta antes a versão Markdown que o próprio site publica (/a/b -> /a/b.md; /a/b/ -> /a/b/index.md e /a/b.md). Só é aceita se vier como Markdown (text/markdown ou text/plain que não seja HTML); senão (404, HTML etc.) a URL pedida é convertida normalmente. Quando a variante é usada, o frontmatter traz source: native-markdown, url com a variante e requested_url com a URL pedida. Padrão false.',
+    'If true, first tries the Markdown version published by the site itself (/a/b -> /a/b.md; /a/b/ -> /a/b/index.md and /a/b.md). It is accepted only if served as Markdown (text/markdown, or text/plain that is not HTML); otherwise (404, HTML etc.) the requested URL is converted normally. When the variant is used, the frontmatter has source: native-markdown, url with the variant and requested_url with the requested URL. Default false.',
   );
 
 export const InputSchema = z
   .object({
     url: httpUrl.describe(
-        "URL absoluta http:// ou https:// da página a converter. Exemplo: https://developer.mozilla.org/en-US/docs/Web/HTML/Element/table",
+        "Absolute http:// or https:// URL of the page to convert. Example: https://developer.mozilla.org/en-US/docs/Web/HTML/Element/table",
       ),
     mode: z
       .enum(["article", "full", "outline"])
       .default("article")
       .describe(
-        'Modo de extração. "article" (padrão) devolve só o conteúdo principal, sem menu, rodapé ou barra lateral. "full" converte o <body> inteiro; use se "article" devolver pouco conteúdo ou o conteúdo errado. "outline" converte como "article", mas devolve só o índice de headings (nível, texto, slug, offset e tamanho de cada seção) para economizar contexto; depois leia a seção desejada com o parâmetro section. O texto do índice respeita max_chars: se não couber, mostra só os primeiros headings e termina com um aviso de truncamento.',
+        'Extraction mode. "article" (default) returns only the main content, without menu, footer or sidebar. "full" converts the entire <body>; use it if "article" returns too little content or the wrong content. "outline" converts like "article" but returns only the heading outline (level, text, slug, offset and size of each section) to save context; then read the section you want with the section parameter. The outline text respects max_chars: if it does not fit, it shows only the first headings and ends with a truncation notice.',
       ),
     max_chars: z
       .number()
@@ -49,7 +49,7 @@ export const InputSchema = z
       .max(MAX_MAX_CHARS)
       .default(DEFAULT_MAX_CHARS)
       .describe(
-        `Máximo de caracteres por resposta (${MIN_MAX_CHARS}–${MAX_MAX_CHARS}, padrão ${DEFAULT_MAX_CHARS}). Se o documento for maior, a resposta termina com um marcador indicando o start_index da continuação. Com mode="outline" limita o tamanho do índice (que não é paginado): o que não couber é omitido, com um aviso no fim.`,
+        `Maximum characters per response (${MIN_MAX_CHARS}–${MAX_MAX_CHARS}, default ${DEFAULT_MAX_CHARS}). If the document is larger, the response ends with a marker giving the start_index of the continuation. With mode="outline" it limits the size of the outline (which is not paginated): whatever does not fit is omitted, with a notice at the end.`,
       ),
     start_index: z
       .number()
@@ -57,13 +57,13 @@ export const InputSchema = z
       .min(0)
       .default(0)
       .describe(
-        "Posição (em caracteres) do documento completo onde a resposta começa (padrão 0). Para páginas longas, use o valor indicado no marcador de truncamento da resposta anterior.",
+        "Position (in characters) in the full document where the response starts (default 0). For long pages, use the value given in the truncation marker of the previous response.",
       ),
     include_links: z
       .boolean()
       .default(false)
       .describe(
-        'Se true, anexa ao final a seção "## Links da página" com todos os links do conteúdo convertido (texto e URL absoluta). Padrão false.',
+        'If true, appends at the end a "## Page links" section with all the links in the converted content (text and absolute URL). Default false.',
       ),
     section: z
       .string()
@@ -72,13 +72,13 @@ export const InputSchema = z
       .max(500)
       .optional()
       .describe(
-        'Devolve só uma seção do documento convertido: o heading e tudo até o próximo heading de nível igual ou menor (subseções incluídas). Aceita o slug do heading (ver mode="outline"), o texto do heading (sem diferenciar caixa/acentos; prefixo ou trecho vale se for unívoco) ou o id HTML. Sem section, o fragmento "#x" da URL é usado se casar com um heading. max_chars/start_index paginam dentro da seção. Seção inexistente ou ambígua devolve erro listando os headings disponíveis. Com mode="outline", restringe o índice a essa seção.',
+        'Returns only one section of the converted document: the heading and everything up to the next heading with an equal or lower level number (subsections included). Accepts the heading slug (see mode="outline"), the heading text (case- and accent-insensitive; a prefix or substring works if it is unambiguous) or the HTML id. Without section, the "#x" fragment of the URL is used if it matches a heading. max_chars/start_index paginate within the section. A nonexistent or ambiguous section returns an error listing the available headings. With mode="outline", restricts the outline to that section.',
       ),
     return_content: z
       .boolean()
       .default(true)
       .describe(
-        'Se true (padrão), devolve o Markdown completo no contexto do modelo com paginação via max_chars/start_index. Se false, salva o arquivo em disco e devolve apenas metadados (url, título, tamanho, caminho) — útil para fetch em lote ou quando o conteúdo será lido depois por uma ferramenta de arquivo. Use false quando o usuário só pedir para salvar, baixar ou exportar a página, sem perguntar nada sobre o conteúdo.',
+        'If true (default), returns the full Markdown into the model context, with pagination via max_chars/start_index. If false, saves the file to disk and returns only metadata (url, title, size, path) — useful for batch fetching or when the content will be read later by a file tool. Use false when the user only asks to save, download or export the page, without asking anything about the content.',
       ),
     cache: CacheModeSchema,
     query: z
@@ -88,7 +88,7 @@ export const InputSchema = z
       .max(500)
       .optional()
       .describe(
-        'Busca dentro da página: em vez do documento inteiro, devolve só os trechos mais relevantes para estes termos (cada heading até o próximo; ranqueamento BM25, sem diferenciar caixa/acentos, com peso extra para o texto do heading). Cada trecho vem precedido do caminho de headings (ex.: "Instalação > npm"). Use para uma pergunta específica sobre uma página longa. Com section, busca só dentro da seção. Não combina com mode="outline" nem com start_index > 0.',
+        'Search within the page: instead of the whole document, returns only the excerpts most relevant to these terms (each one runs from a heading to the next; BM25 ranking, case- and accent-insensitive, with extra weight for the heading text). Each excerpt is preceded by its heading path (e.g. "Installation > npm"). Use it for a specific question about a long page. The search matches words literally and does not translate: write the terms in the language of the page (for an English page, "installation", not "instalação"), even if the user wrote the request in another language. With section, searches only within the section. Cannot be combined with mode="outline" or with start_index > 0.',
       ),
     max_results: z
       .number()
@@ -97,79 +97,79 @@ export const InputSchema = z
       .max(MAX_MAX_RESULTS)
       .default(DEFAULT_MAX_RESULTS)
       .describe(
-        `Com query: máximo de trechos devolvidos (1–${MAX_MAX_RESULTS}, padrão ${DEFAULT_MAX_RESULTS}), em ordem de relevância. Se não couberem em max_chars, vêm menos trechos, com um aviso. Ignorado sem query.`,
+        `With query: maximum number of excerpts returned (1–${MAX_MAX_RESULTS}, default ${DEFAULT_MAX_RESULTS}), in order of relevance. If they do not fit in max_chars, fewer excerpts are returned, with a notice. Ignored without query.`,
       ),
     ...selectorFields("single"),
     prefer_markdown: preferMarkdown,
   })
   .strict();
-// As combinações inválidas de query (com outline ou start_index > 0) são checadas em runPipeline, antes de
-// qualquer requisição (assertSearchCombination): um refine aqui impediria .pick()/.omit() neste schema.
+// Invalid query combinations (with outline or start_index > 0) are checked in runPipeline, before any
+// request (assertSearchCombination): a refine here would prevent .pick()/.omit() on this schema.
 
-/** Heading/seção no structuredContent. Offsets em caracteres do documento completo salvo (frontmatter incluído). */
+/** Heading/section in structuredContent. Offsets in characters of the full saved document (frontmatter included). */
 export const HeadingSchema = z.object({
-  heading: z.string().describe("Texto do heading."),
-  level: z.number().int().describe("Nível do heading (1–6)."),
-  slug: z.string().describe("Slug estável e único no documento; use em section."),
-  id: z.string().nullable().describe("Id HTML original do heading, se houver."),
-  start: z.number().int().describe("Offset inicial da seção no documento completo."),
-  end: z.number().int().describe("Offset final (exclusivo) da seção: até o próximo heading de nível igual ou menor."),
-  chars: z.number().int().describe("Tamanho da seção (end - start)."),
+  heading: z.string().describe("Heading text."),
+  level: z.number().int().describe("Heading level (1–6)."),
+  slug: z.string().describe("Stable slug, unique within the document; use it in section."),
+  id: z.string().nullable().describe("Original HTML id of the heading, if any."),
+  start: z.number().int().describe("Start offset of the section in the full document."),
+  end: z.number().int().describe("End offset (exclusive) of the section: up to the next heading with an equal or lower level number."),
+  chars: z.number().int().describe("Size of the section (end - start)."),
 });
 
 export type InputType = z.infer<typeof InputSchema>;
 
-/** Contrato do structuredContent devolvido pela tool. */
+/** Contract of the structuredContent returned by the tool. */
 export const OutputSchema = z.object({
-  url: z.string().describe("URL final, depois de redirects."),
-  source: z.enum(["html", "native-markdown"]).describe("Origem do Markdown."),
+  url: z.string().describe("Final URL, after redirects."),
+  source: z.enum(["html", "native-markdown"]).describe("Origin of the Markdown."),
   total_chars: z
     .number()
     .int()
     .describe(
-      "Tamanho total (em caracteres) do texto que é paginado por start_index: o documento completo ou, com section, o documento da seção (frontmatter + seção). Com mode=\"outline\", o tamanho do documento completo.",
+      "Total size (in characters) of the text paginated by start_index: the full document or, with section, the section document (frontmatter + section). With mode=\"outline\", the size of the full document.",
     ),
   document_chars: z
     .number()
     .int()
-    .describe("Tamanho do documento completo salvo em disco (frontmatter + corpo), com ou sem section/outline."),
-  section: HeadingSchema.nullable().describe("A seção devolvida (com section ou fragmento da URL); null caso contrário."),
+    .describe("Size of the full document saved to disk (frontmatter + body), with or without section/outline."),
+  section: HeadingSchema.nullable().describe("The returned section (with section or a URL fragment); null otherwise."),
   headings: z
     .array(HeadingSchema)
     .nullable()
     .describe(
-      'Lista estruturada de headings com mode="outline" (e return_content=true); null caso contrário. Limitada a 500 itens (veja headings_truncated), independentemente de max_chars.',
+      'Structured list of headings with mode="outline" (and return_content=true); null otherwise. Limited to 500 items (see headings_truncated), regardless of max_chars.',
     ),
   headings_truncated: z
     .boolean()
-    .describe("true se headings foi cortada em 500 itens (a página tem mais headings do que os listados); false caso contrário."),
+    .describe("true if headings was cut at 500 items (the page has more headings than those listed); false otherwise."),
   matches: z
     .array(
       z.object({
-        slug: z.string().nullable().describe("Slug do heading do trecho (use em section), ou null para trechos sem heading."),
-        heading: z.string().describe("Texto do heading do trecho (ou um rótulo entre parênteses, para trechos sem heading)."),
-        level: z.number().int().describe("Nível do heading (1–6), ou 0 para trechos sem heading."),
-        path: z.array(z.string()).describe("Caminho de headings, do mais externo ao do trecho."),
-        score: z.number().describe("Relevância BM25 (maior é melhor)."),
-        start: z.number().int().describe("Offset inicial do trecho no documento completo (frontmatter incluído)."),
-        end: z.number().int().describe("Offset final (exclusivo) do trecho: até o próximo heading de qualquer nível."),
-        chars: z.number().int().describe("Tamanho do trecho (end - start)."),
+        slug: z.string().nullable().describe("Slug of the excerpt's heading (use it in section), or null for excerpts without a heading."),
+        heading: z.string().describe("Text of the excerpt's heading (or a label in parentheses, for excerpts without a heading)."),
+        level: z.number().int().describe("Heading level (1–6), or 0 for excerpts without a heading."),
+        path: z.array(z.string()).describe("Heading path, from the outermost to the excerpt's own."),
+        score: z.number().describe("BM25 relevance (higher is better)."),
+        start: z.number().int().describe("Start offset of the excerpt in the full document (frontmatter included)."),
+        end: z.number().int().describe("End offset (exclusive) of the excerpt: up to the next heading of any level."),
+        chars: z.number().int().describe("Size of the excerpt (end - start)."),
       }),
     )
     .nullable()
-    .describe("Com query (e return_content=true): trechos exibidos, em ordem de relevância (vazio se nada casou); null caso contrário."),
+    .describe("With query (and return_content=true): excerpts shown, in order of relevance (empty if nothing matched); null otherwise."),
   next_start_index: z
     .number()
     .int()
     .nullable()
-    .describe("start_index para continuar a leitura, ou null se esta resposta chegou ao fim."),
+    .describe("start_index to continue reading, or null if this response reached the end."),
   saved_path: z
     .string()
     .nullable()
-    .describe("Caminho absoluto do arquivo .md com o documento completo salvo em disco, ou null se a gravação falhou."),
+    .describe("Absolute path of the .md file with the full document saved to disk, or null if writing failed."),
   cache: z
     .enum(["hit", "revalidated", "miss", "bypass"])
     .describe(
-      'Origem da resposta HTTP: "hit" (cache local, sem rede), "revalidated" (servidor confirmou com 304 que não mudou), "miss" (baixada agora) ou "bypass" (cache não usado).',
+      'Origin of the HTTP response: "hit" (local cache, no network), "revalidated" (server confirmed with a 304 that it has not changed), "miss" (downloaded now) or "bypass" (cache not used).',
     ),
 });

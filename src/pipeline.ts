@@ -24,11 +24,11 @@ import {
 import { conversionErrors } from "./worker/conversion-errors.js";
 import { convertHtmlInWorker, postProcessInWorker, type ConvertInWorkerOptions } from "./worker/client.js";
 
-// A conversão pesada vive em worker/convert-core.ts (roda num worker_thread em runPipeline); estas
-// reexportações mantêm a API síncrona usada pelos testes golden e por quem importava de "pipeline".
+// The heavy conversion lives in worker/convert-core.ts (it runs in a worker_thread in runPipeline); these
+// re-exports keep the synchronous API used by the golden tests and by whoever imported from "pipeline".
 export { convertHtml, makeConvertContext, type ConvertHtmlOptions } from "./worker/convert-core.js";
 
-/** Heading/seção como vai no structuredContent (offsets no documento completo, com frontmatter). */
+/** Heading/section as it goes into structuredContent (offsets in the full document, with frontmatter). */
 export interface OutlineEntry {
   heading: string;
   level: number;
@@ -42,42 +42,42 @@ export interface OutlineEntry {
 export type PipelineResult = PageSlice & {
   source: string;
   url: string;
-  /** Documento completo (frontmatter + corpo): o que é salvo em disco, qualquer que seja section/outline. */
+  /** Full document (frontmatter + body): what is saved to disk, whatever section/outline may be. */
   document: string;
   document_chars: number;
   title?: string;
-  /** Seção devolvida (parâmetro section ou fragmento da URL), ou null. */
+  /** Returned section (section parameter or URL fragment), or null. */
   section: OutlineEntry | null;
-  /** Lista de headings no modo outline (limitada a MAX_STRUCTURED_HEADINGS), ou null. */
+  /** List of headings in outline mode (limited to MAX_STRUCTURED_HEADINGS), or null. */
   headings: OutlineEntry[] | null;
-  /** true se `headings` foi cortada em MAX_STRUCTURED_HEADINGS (há mais headings do que os listados). */
+  /** true if `headings` was cut at MAX_STRUCTURED_HEADINGS (there are more headings than those listed). */
   headings_truncated: boolean;
-  /** Como a resposta HTTP foi obtida (cache local de respostas). */
+  /** How the HTTP response was obtained (local response cache). */
   cache: CacheStatus;
-  /** Trechos devolvidos pela busca (parâmetro query), ou null/ausente sem query. */
+  /** Excerpts returned by the search (query parameter), or null/absent without a query. */
   matches?: SearchMatch[] | null;
-  /** Aviso do servidor sobre a busca (sem resultados, resultados omitidos), que vai FORA do envelope. */
+  /** Server notice about the search (no results, omitted results), which goes OUTSIDE the envelope. */
   search_notice?: string;
-  /** Só com RunOptions.collectLinks em página HTML: hrefs absolutos de todos os links do <body> (crawl). */
+  /** Only with RunOptions.collectLinks on an HTML page: absolute hrefs of all links in the <body> (crawl). */
   links?: string[];
 };
 
 /**
- * Teto de headings no structuredContent. Vários clientes repassam o structuredContent ao modelo; em
- * changelogs/referências de API com milhares de headings a lista (~130 bytes por item) anularia o
- * propósito do modo outline. O texto já é limitado por max_chars; este teto limita o dado estruturado.
+ * Cap on headings in structuredContent. Several clients pass structuredContent on to the model; in
+ * changelogs/API references with thousands of headings the list (~130 bytes per item) would defeat the
+ * purpose of outline mode. The text is already limited by max_chars; this cap limits the structured data.
  */
 export const MAX_STRUCTURED_HEADINGS = 500;
 
-/** Menor orçamento de corpo (após o frontmatter) para ainda mantermos o frontmatter no outline truncado. */
+/** Smallest body budget (after the frontmatter) for which we still keep the frontmatter in the truncated outline. */
 const MIN_OUTLINE_BODY_CHARS = 250;
 
-/** Modo de conversão efetivo: "outline" converte como "article" (e compartilha o arquivo salvo dele). */
+/** Effective conversion mode: "outline" converts as "article" (and shares its saved file). */
 export function conversionMode(mode: ToolMode): Mode {
   return mode === "outline" ? "article" : mode;
 }
 
-/** query não combina com mode="outline" nem com paginação (start_index > 0). */
+/** query cannot be combined with mode="outline" or with pagination (start_index > 0). */
 export function assertSearchCombination(input: Pick<ToolInput, "mode" | "start_index">): void {
   if (input.mode === "outline") {
     throw errors.invalidArgument(QUERY_WITH_OUTLINE_MESSAGE);
@@ -87,7 +87,7 @@ export function assertSearchCombination(input: Pick<ToolInput, "mode" | "start_i
   }
 }
 
-/** Fragmento (`#x`) da URL, sem o `#`, ou undefined. */
+/** Fragment (`#x`) of the URL, without the `#`, or undefined. */
 export function urlFragment(url: string): string | undefined {
   const i = url.indexOf("#");
   if (i === -1) return undefined;
@@ -99,7 +99,7 @@ function toEntry(h: HeadingInfo): OutlineEntry {
   return { heading: h.text, level: h.level, slug: h.slug, id: h.id, start: h.start, end: h.end, chars: h.chars };
 }
 
-/** ISO 8601 com o offset local (ex.: 2026-10-20T22:32:00-03:00), nunca `Z`. */
+/** ISO 8601 with the local offset (e.g. 2026-10-20T22:32:00-03:00), never `Z`. */
 export function formatLocalIso(date: Date = new Date()): string {
   const pad = (n: number, w = 2) => String(Math.abs(Math.trunc(n))).padStart(w, "0");
   const offsetMin = -date.getTimezoneOffset();
@@ -112,29 +112,29 @@ export function formatLocalIso(date: Date = new Date()): string {
   );
 }
 
-/** Opções de execução (não de rede): cancelamento e, nos testes, pool/limites alternativos. */
+/** Execution options (not network ones): cancellation and, in tests, alternative pool/limits. */
 export type RunOptions = ConvertInWorkerOptions & {
-  /** Semáforo de requisições (padrão: o global do processo; injetável em testes). */
+  /** Request semaphore (default: the process-wide one; injectable in tests). */
   requestLimiter?: Limiter;
-  /** Devolve `links` (HTML) sem anexar a seção de links ao documento. Usado pelo crawl. */
+  /** Returns `links` (HTML) without appending the links section to the document. Used by the crawl. */
   collectLinks?: boolean;
 };
 
-/** Semáforo global: teto de requisições (fetch + conversão) em andamento no processo, somando todas as tools. */
+/** Global semaphore: cap on requests (fetch + conversion) in progress in the process, across all tools. */
 const defaultRequestLimiter = createLimiter(MAX_CONCURRENT_REQUESTS, MAX_QUEUED_REQUESTS);
 
-/** Pipeline completo: fetch -> convert (em worker_thread) -> frontmatter -> paginação. */
+/** Full pipeline: fetch -> convert (in a worker_thread) -> frontmatter -> pagination. */
 export async function runPipeline(
   input: ToolInput,
   fetchOpts?: FetchOptions,
   runOpts: RunOptions = {},
 ): Promise<PipelineResult> {
-  // Validação de combinações antes de qualquer requisição (erro claro, sem gastar rede).
+  // Validate combinations before any request (clear error, without spending network).
   if (input.query !== undefined) assertSearchCombination(input);
   return withRequestSlot(() => runPipelineUnlimited(input, fetchOpts, runOpts), runOpts);
 }
 
-/** Executa `fn` ocupando uma vaga do semáforo global de requisições (também usado por web2md_site_index). */
+/** Runs `fn` while holding a slot of the global request semaphore (also used by web2md_site_index). */
 export async function withRequestSlot<T>(fn: () => Promise<T>, runOpts: RunOptions = {}): Promise<T> {
   const limiter = runOpts.requestLimiter ?? defaultRequestLimiter;
   let release: () => void;
@@ -156,8 +156,8 @@ async function runPipelineUnlimited(
   fetchOpts: FetchOptions | undefined,
   runOpts: RunOptions,
 ): Promise<PipelineResult> {
-  // Seletores CSS precisam do DOM: pede só HTML (um servidor que negocia Markdown manda a página em HTML) e
-  // ignora prefer_markdown, que traria Markdown sem DOM.
+  // CSS selectors need the DOM: request HTML only (a server that negotiates Markdown sends the page as HTML) and
+  // ignore prefer_markdown, which would bring Markdown without a DOM.
   const hasSelectors = input.include_selector !== undefined || (input.exclude_selectors?.length ?? 0) > 0;
   const variantOpts: FetchOptions = hasSelectors
     ? { ...fetchOpts, htmlOnly: true }
@@ -167,10 +167,10 @@ async function runPipelineUnlimited(
   const fetched = await fetchPage(input.url, withCacheOptions(variantOpts, input.cache));
   if (runOpts.signal?.aborted) throw conversionErrors.aborted();
 
-  // Seção: `section` é estrito (erro se não casar); o fragmento da URL é leniente (ignorado se não casar,
-  // e não vale no modo outline, que quer o índice inteiro). Os headings são listados no worker.
+  // Section: `section` is strict (error if it does not match); the URL fragment is lenient (ignored if it does not
+  // match, and it does not apply in outline mode, which wants the whole index). Headings are listed in the worker.
   const outline = input.mode === "outline";
-  // Em hit do cache, fetched_at é o momento em que a página foi de fato obtida do servidor.
+  // On a cache hit, fetched_at is the moment the page was actually obtained from the server.
   const fetchedAt = formatLocalIso(fetched.fetchedAt === undefined ? new Date() : new Date(fetched.fetchedAt));
   const search = input.query !== undefined;
   const wantHeadings = outline || search || input.section !== undefined || input.fragment !== undefined;
@@ -181,10 +181,10 @@ async function runPipelineUnlimited(
   let links: string[] | undefined;
 
   if (fetched.kind === "native-markdown") {
-    // Seletores operam sobre o DOM do HTML: não há DOM numa resposta em Markdown nativo.
+    // Selectors operate on the HTML DOM: there is no DOM in a native Markdown response.
     if (input.include_selector !== undefined || (input.exclude_selectors?.length ?? 0) > 0) {
       throw errors.invalidArgument(
-        "include_selector/exclude_selectors só se aplicam a páginas HTML, e esta URL respondeu com Markdown nativo mesmo com o pedido só de HTML. Chame de novo sem os seletores (o Markdown nativo já vem sem menu e rodapé) e use section para recortar.",
+        "include_selector/exclude_selectors only apply to HTML pages, and this URL responded with native Markdown even though only HTML was requested. Call again without the selectors (native Markdown already comes without menu and footer) and use section to narrow it down.",
       );
     }
     const out = await postProcessInWorker(fetched.markdown, wantHeadings, runOpts);
@@ -243,19 +243,19 @@ async function runPipelineUnlimited(
     if (input.section !== undefined) target = resolveSection(headings, input.section);
     else if (!outline && !search && input.fragment !== undefined) target = matchFragment(headings, input.fragment);
   }
-  // Offsets públicos são do documento completo: o corpo vem depois do frontmatter.
+  // Public offsets refer to the full document: the body comes after the frontmatter.
   const base = document.length - body.length;
   const sectionFm = target ? { section: target.text, section_slug: target.slug } : {};
 
   if (outline) {
     const listed = shiftHeadings(target ? subtree(headings, target) : headings, base);
     const outlineFm = { ...fm, mode: "outline" as const, ...sectionFm };
-    // O índice não é paginado (start_index não se aplica), mas max_chars limita o TEXTO inteiro (frontmatter
-    // + índice + aviso): se não couber, renderOutline mostra só os primeiros itens que cabem.
+    // The outline is not paginated (start_index does not apply), but max_chars limits the WHOLE text (frontmatter
+    // + outline + notice): if it does not fit, renderOutline shows only the first items that fit.
     const fmChars = renderDocument(outlineFm, "").length;
     let text = renderDocument(outlineFm, renderOutline(listed, document.length, fm.title));
     if (text.length > input.max_chars) {
-      // Com max_chars minúsculo o frontmatter sozinho pode estourar: nesse caso ele é descartado.
+      // With a tiny max_chars the frontmatter alone may exceed it: in that case it is dropped.
       const keepFm = input.max_chars - fmChars >= MIN_OUTLINE_BODY_CHARS;
       const body = renderOutline(
         listed,
@@ -265,7 +265,7 @@ async function runPipelineUnlimited(
       );
       text = keepFm ? renderDocument(outlineFm, body) : body;
     }
-    // total_chars é o do documento completo.
+    // total_chars is that of the full document.
     const headingsTruncated = listed.length > MAX_STRUCTURED_HEADINGS;
     return {
       ...common,
@@ -279,8 +279,8 @@ async function runPipelineUnlimited(
   }
 
   if (search) {
-    // Busca: os melhores trechos (de toda a página ou só da seção pedida), limitados por max_chars.
-    // O arquivo salvo continua sendo o documento completo; offsets dos matches são do documento completo.
+    // Search: the best excerpts (from the whole page or only from the requested section), limited by max_chars.
+    // The saved file is still the full document; match offsets refer to the full document.
     const found = searchDocument(body, headings, {
       query: input.query!,
       maxResults: input.max_results ?? DEFAULT_MAX_RESULTS,

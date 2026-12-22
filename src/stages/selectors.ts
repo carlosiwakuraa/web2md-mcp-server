@@ -1,24 +1,24 @@
 /**
- * Seletores CSS de inclusão e exclusão (include_selector / exclude_selectors).
+ * Inclusion and exclusion CSS selectors (include_selector / exclude_selectors).
  *
- * Roda DENTRO do worker de conversão, sobre o DOM do jsdom:
- * - `exclude_selectors` remove do documento tudo o que casa, em qualquer modo, antes da limpeza e da extração;
- * - `include_selector` substitui a extração: o conteúdo passa a ser os elementos que casam, em ordem de
- *   documento (sem repetir quem já está dentro de outro match), sem Readability nem remoção de chrome.
+ * Runs INSIDE the conversion worker, on the jsdom DOM:
+ * - `exclude_selectors` removes everything that matches from the document, in any mode, before cleaning and extraction;
+ * - `include_selector` replaces extraction: the content becomes the matching elements, in document
+ *   order (without repeating those already inside another match), with no Readability and no chrome removal.
  *
- * Custo: cada seletor tem no máximo MAX_SELECTOR_CHARS caracteres e há no máximo MAX_EXCLUDE_SELECTORS; o DOM
- * já passou pelos limites de nós/profundidade (guards.ts) e a tarefa inteira está sob o timeout do worker, que
- * descarta (terminate) o worker se um seletor patológico demorar demais. Nada disso roda na thread principal.
+ * Cost: each selector has at most MAX_SELECTOR_CHARS characters and there are at most MAX_EXCLUDE_SELECTORS; the DOM
+ * has already passed the node/depth limits (guards.ts) and the whole task is under the worker timeout, which
+ * discards (terminate) the worker if a pathological selector takes too long. None of this runs on the main thread.
  */
 import { createHash } from "node:crypto";
 import { Web2mdError } from "../errors.js";
 import { sanitizeInline } from "../untrusted.js";
 
-/** Tamanho máximo de cada seletor (o schema da tool aplica o mesmo limite). */
+/** Maximum size of each selector (the tool schema applies the same limit). */
 export const MAX_SELECTOR_CHARS = 500;
-/** Quantidade máxima de seletores em exclude_selectors. */
+/** Maximum number of selectors in exclude_selectors. */
 export const MAX_EXCLUDE_SELECTORS = 20;
-/** Quanto do seletor aparece nas mensagens de erro. */
+/** How much of the selector appears in error messages. */
 const SELECTOR_DISPLAY_CHARS = 120;
 
 export interface SelectorOptions {
@@ -37,28 +37,28 @@ function invalidArgument(message: string): Web2mdError {
 }
 
 function validSelector(value: unknown, param: string): string {
-  if (typeof value !== "string") throw invalidArgument(`${param} deve ser uma string com um seletor CSS.`);
+  if (typeof value !== "string") throw invalidArgument(`${param} must be a string with a CSS selector.`);
   const trimmed = value.trim();
-  if (trimmed.length === 0) throw invalidArgument(`${param} não pode ser vazio.`);
+  if (trimmed.length === 0) throw invalidArgument(`${param} cannot be empty.`);
   if (trimmed.length > MAX_SELECTOR_CHARS) {
-    throw invalidArgument(`${param} excede o limite de ${MAX_SELECTOR_CHARS} caracteres.`);
+    throw invalidArgument(`${param} exceeds the limit of ${MAX_SELECTOR_CHARS} characters.`);
   }
   return trimmed;
 }
 
 /**
- * Valida (de novo, já dentro do worker) os seletores recebidos pelo protocolo: tipos, quantidade e tamanho.
- * Devolve as opções normalizadas (strings aparadas; listas vazias viram undefined).
+ * Validates (again, now inside the worker) the selectors received through the protocol: types, count and size.
+ * Returns the normalized options (trimmed strings; empty lists become undefined).
  */
 export function normalizeSelectorOptions(raw: { includeSelector?: unknown; excludeSelectors?: unknown }): SelectorOptions {
   const out: SelectorOptions = {};
   if (raw.includeSelector !== undefined) out.includeSelector = validSelector(raw.includeSelector, "include_selector");
   if (raw.excludeSelectors !== undefined) {
     if (!Array.isArray(raw.excludeSelectors)) {
-      throw invalidArgument("exclude_selectors deve ser uma lista de seletores CSS.");
+      throw invalidArgument("exclude_selectors must be a list of CSS selectors.");
     }
     if (raw.excludeSelectors.length > MAX_EXCLUDE_SELECTORS) {
-      throw invalidArgument(`exclude_selectors aceita no máximo ${MAX_EXCLUDE_SELECTORS} seletores.`);
+      throw invalidArgument(`exclude_selectors accepts at most ${MAX_EXCLUDE_SELECTORS} selectors.`);
     }
     const list = raw.excludeSelectors.map((s) => validSelector(s, "exclude_selectors"));
     if (list.length > 0) out.excludeSelectors = list;
@@ -70,15 +70,15 @@ export function hasSelectors(opts: SelectorOptions): boolean {
   return opts.includeSelector !== undefined || (opts.excludeSelectors?.length ?? 0) > 0;
 }
 
-/** querySelectorAll com seletor inválido (ou não suportado pelo jsdom) virando Web2mdError claro. */
+/** querySelectorAll in which an invalid selector (or one jsdom does not support) becomes a clear Web2mdError. */
 function queryAll(doc: Document, selector: string, param: string): Element[] {
   try {
     return Array.from(doc.querySelectorAll(selector));
   } catch (err) {
-    // A DOMException vem do realm do jsdom: compara pelo nome, não por instanceof.
+    // The DOMException comes from the jsdom realm: compare by name, not by instanceof.
     if (err && typeof err === "object" && (err as { name?: unknown }).name === "SyntaxError") {
       throw invalidArgument(
-        `Seletor CSS inválido ou não suportado em ${param}: ${shown(selector)}. Corrija a sintaxe (ex.: "main .conteudo", "div#docs > article", ".banner, .feedback").`,
+        `Invalid or unsupported CSS selector in ${param}: ${shown(selector)}. Fix the syntax (e.g. "main .content", "div#docs > article", ".banner, .feedback").`,
       );
     }
     throw err;
@@ -90,14 +90,14 @@ function hasText(el: Element): boolean {
 }
 
 /**
- * Remove do documento todos os elementos que casam com algum seletor. `<html>`, `<head>` e `<body>` nunca são
- * removidos (o documento precisa deles); um seletor que case com `<body>` ou `<html>` esvazia o corpo.
- * Se nada sobrar no corpo, lança o erro de página vazia (EMPTY_CONTENT).
+ * Removes from the document all elements that match any selector. `<html>`, `<head>` and `<body>` are never
+ * removed (the document needs them); a selector that matches `<body>` or `<html>` empties the body.
+ * If nothing is left in the body, throws the empty page error (EMPTY_CONTENT).
  */
 export function applyExcludeSelectors(doc: Document, selectors: readonly string[] | undefined): void {
   if (!selectors || selectors.length === 0) return;
   const body = doc.body;
-  // Primeiro valida e coleta todos (um seletor inválido falha antes de qualquer remoção).
+  // First validates and collects all of them (an invalid selector fails before any removal).
   const matches = selectors.map((s) => queryAll(doc, s, "exclude_selectors"));
   for (const list of matches) {
     for (const el of list) {
@@ -112,15 +112,15 @@ export function applyExcludeSelectors(doc: Document, selectors: readonly string[
   if (!body || !hasText(body)) {
     throw new Web2mdError(
       "EMPTY_CONTENT",
-      "A página ficou vazia depois de aplicar exclude_selectors: os seletores removeram todo o conteúdo. Revise os seletores de exclusão.",
+      "The page became empty after applying exclude_selectors: the selectors removed all the content. Review the exclusion selectors.",
     );
   }
 }
 
 /**
- * Conteúdo de `include_selector`: um contêiner (fora do documento) com os elementos que casam, em ordem de
- * documento, sem repetir descendentes de outro match. Só valem elementos do `<body>`; um match em `<body>` ou
- * `<html>` devolve o próprio body. Sem match, ou com match sem conteúdo, lança Web2mdError.
+ * Content of `include_selector`: a container (outside the document) with the matching elements, in document
+ * order, without repeating descendants of another match. Only elements in `<body>` count; a match on `<body>` or
+ * `<html>` returns the body itself. With no match, or a match without content, throws Web2mdError.
  */
 export function selectIncluded(doc: Document, selector: string): Element {
   const body = doc.body;
@@ -130,10 +130,10 @@ export function selectIncluded(doc: Document, selector: string): Element {
   if (inBody.length === 0) {
     throw new Web2mdError(
       "EMPTY_CONTENT",
-      `include_selector ${shown(selector)} não casou com nenhum elemento do corpo da página. Confira o seletor (classes e ids mudam entre páginas) ou use mode="full" sem include_selector.`,
+      `include_selector ${shown(selector)} did not match any element in the page body. Check the selector (classes and ids change between pages) or use mode="full" without include_selector.`,
     );
   }
-  // querySelectorAll já devolve em ordem de documento; descarta quem está dentro de um match anterior.
+  // querySelectorAll already returns document order; discard those inside an earlier match.
   const picked = new Set<Element>();
   const roots: Element[] = [];
   for (const el of inBody) {
@@ -154,15 +154,15 @@ export function selectIncluded(doc: Document, selector: string): Element {
   if (!hasText(container)) {
     throw new Web2mdError(
       "EMPTY_CONTENT",
-      `include_selector ${shown(selector)} casou com ${roots.length} elemento(s), mas sem conteúdo de texto (talvez removido na limpeza: scripts, ocultos, formulários). Confira o seletor ou use mode="full".`,
+      `include_selector ${shown(selector)} matched ${roots.length} element(s), but without text content (perhaps removed during cleaning: scripts, hidden elements, forms). Check the selector or use mode="full".`,
     );
   }
   return container;
 }
 
 /**
- * Marca curta (8 hex do SHA-256) que identifica a combinação de seletores, para o nome do arquivo salvo.
- * A ordem e as repetições em exclude_selectors não mudam a marca. Sem seletores: undefined.
+ * Short tag (8 hex digits of the SHA-256) that identifies the selector combination, for the saved file name.
+ * Order and repetitions in exclude_selectors do not change the tag. Without selectors: undefined.
  */
 export function selectorFileTag(includeSelector?: string, excludeSelectors?: readonly string[]): string | undefined {
   const include = includeSelector?.trim() || null;

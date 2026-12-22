@@ -3,18 +3,19 @@ import { escapeHeadingText } from "../rules/inline.js";
 import { escapeTrailingHashes, stripClosingHashes, trimEndSet } from "../text-util.js";
 import type { Frontmatter, LinkRecord, PageSlice } from "../types.js";
 import { safeLinkHref } from "../url-safety.js";
+import { CONTENT_TRUNCATED } from "../markers.js";
 import { SAVED_FILE_NOTICE } from "../untrusted.js";
 
-// ---------------------------------------------------------------- utilitários
+// ------------------------------------------------------------------ utilities
 
-/** Espaços removidos do fim das linhas (o `\u00a0` é NBSP). */
+/** Whitespace removed from the end of lines (`\u00a0` is NBSP). */
 const LINE_TRAILING_WS = " \t\f\v\u00a0";
 
 const FENCE_RE = /^\s*(`{3,}|~{3,})(.*)$/;
 
 /**
- * Estado de uma cerca de código (``` ou ~~~) enquanto percorremos as linhas.
- * Devolve o novo estado depois de consumir `line`.
+ * State of a code fence (``` or ~~~) while we walk through the lines.
+ * Returns the new state after consuming `line`.
  */
 export interface FenceState {
   char: string;
@@ -26,11 +27,11 @@ export function nextFenceState(line: string, state: FenceState | null): FenceSta
   if (!state) {
     if (!m) return null;
     const marker = m[1]!;
-    // Cerca de crase não pode ter crase no info string (senão é código inline).
+    // A backtick fence cannot have a backtick in the info string (otherwise it is inline code).
     if (marker[0] === "`" && m[2]!.includes("`")) return null;
     return { char: marker[0]!, len: marker.length };
   }
-  // Fechamento: mesma espécie, comprimento >=, e nada além de espaços depois.
+  // Closing: same kind, length >=, and nothing but whitespace after it.
   if (m && m[1]![0] === state.char && m[1]!.length >= state.len && m[2]!.trim() === "") {
     return null;
   }
@@ -44,9 +45,9 @@ function collapseWs(s: string): string {
 // ----------------------------------------------------------------- postProcess
 
 /**
- * Colapsa mais de duas linhas em branco seguidas em duas, remove espaços no fim
- * das linhas e garante um único `\n` final. Nada muda dentro de blocos cercados.
- * O `\` do `<br>` não é espaço e permanece.
+ * Collapses more than two consecutive blank lines into two, removes whitespace at the
+ * end of lines and ensures a single final `\n`. Nothing changes inside fenced blocks.
+ * The `\` of a `<br>` is not whitespace and stays.
  */
 export function postProcess(md: string): string {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
@@ -71,8 +72,8 @@ export function postProcess(md: string): string {
     fence = nextFenceState(line, null);
   }
 
-  // Remove brancos no início e no fim do documento (fora de cerca, já que o
-  // último elemento pode ser a última linha de um bloco de código).
+  // Removes blanks at the start and end of the document (outside a fence, since the
+  // last element may be the last line of a code block).
   let start = 0;
   while (start < out.length && out[start] === "") start++;
   let end = out.length;
@@ -83,10 +84,10 @@ export function postProcess(md: string): string {
 
 // -------------------------------------------------------------- ensureSingleH1
 
-/** Linha de H1 ATX, opcionalmente precedida de âncoras `<a id="..."></a>` na mesma linha. */
+/** ATX H1 line, optionally preceded by `<a id="..."></a>` anchors on the same line. */
 const H1_RE = /^( {0,3}(?:<a\s[^>]*><\/a>\s*)*)#(?=[ \t]|$)/;
 
-/** Texto do primeiro H1 ATX do documento (fence-aware) ou undefined. */
+/** Text of the first ATX H1 of the document (fence-aware) or undefined. */
 export function firstH1(md: string): string | undefined {
   let fence: FenceState | null = null;
   for (const line of md.split("\n")) {
@@ -106,8 +107,8 @@ export function firstH1(md: string): string | undefined {
 }
 
 /**
- * Mantém o primeiro H1 e demove os seguintes para `##`. Sem nenhum H1, insere
- * `# fallbackTitle` no topo (se houver título). Nada é movido de lugar.
+ * Keeps the first H1 and demotes the following ones to `##`. With no H1 at all, inserts
+ * `# fallbackTitle` at the top (if there is a title). Nothing is moved.
  */
 export function ensureSingleH1(md: string, fallbackTitle: string | undefined): string {
   const lines = md.split("\n");
@@ -134,7 +135,7 @@ export function ensureSingleH1(md: string, fallbackTitle: string | undefined): s
   const result = lines.join("\n");
   if (seen) return result;
 
-  // Título vem da página: quebras viram espaço e a sintaxe Markdown é neutralizada.
+  // The title comes from the page: line breaks become spaces and Markdown syntax is neutralized.
   const title = fallbackTitle ? escapeTrailingHashes(escapeHeadingText(collapseWs(fallbackTitle))) : "";
   if (!title) return result;
   const rest = result.replace(/^\n+/, "");
@@ -144,11 +145,11 @@ export function ensureSingleH1(md: string, fallbackTitle: string | undefined): s
 // ---------------------------------------------------------------- collectLinks
 
 /**
- * Coleta `<a href>` do nó: URLs absolutas (via `resolve`), sem href vazio ou
- * fragmento puro (`#x`), sem âncoras sem texto, deduplicado por (href, texto).
- * Só esquemas da allowlist (http, https, mailto, tel) sobrevivem; a checagem é
- * feita na URL já resolvida, que o parser WHATWG normalizou (tabs/controles
- * removidos), então `java&#9;script:` e afins são descartados.
+ * Collects `<a href>` from the node: absolute URLs (via `resolve`), without empty hrefs or
+ * bare fragments (`#x`), without anchors that have no text, deduplicated by (href, text).
+ * Only schemes in the allowlist (http, https, mailto, tel) survive; the check is
+ * done on the already resolved URL, normalized by the WHATWG parser (tabs/controls
+ * removed), so `java&#9;script:` and the like are discarded.
  */
 export function collectLinks(root: Element, resolve: (raw: string) => string): LinkRecord[] {
   const seen = new Set<string>();
@@ -181,7 +182,7 @@ function escapeLinkText(text: string): string {
   return text.replace(/([\\[\]])/g, "\\$1");
 }
 
-/** Parênteses desbalanceados quebram o destino `(...)`; neles, codifica-os. */
+/** Unbalanced parentheses break the `(...)` destination; in that case, they are encoded. */
 function safeDestination(href: string): string {
   let depth = 0;
   let balanced = true;
@@ -196,22 +197,22 @@ function safeDestination(href: string): string {
   return href.replace(/\s/g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
 
-/** Seção `## Links da página` com uma lista `- [Texto](url)`. Vazia se não houver links. */
+/** `## Page links` section with a `- [Text](url)` list. Empty if there are no links. */
 export function renderLinksSection(links: LinkRecord[]): string {
   if (links.length === 0) return "";
   const items = links.map((l) => `- [${escapeLinkText(l.text)}](${safeDestination(l.href)})`);
-  return `## Links da página\n\n${items.join("\n")}\n`;
+  return `## Page links\n\n${items.join("\n")}\n`;
 }
 
 // ------------------------------------------------------------- renderDocument
 
-// Todas as regexes abaixo são ancoradas e deterministicas (sem quantificadores
-// aninhados ambíguos), logo lineares mesmo em entradas patológicas.
+// All the regexes below are anchored and deterministic (no ambiguous nested
+// quantifiers), hence linear even on pathological input.
 const YAML_BASED_INT_RE = /^[-+]?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+)$/;
 const YAML_INF_NAN_RE = /^[-+]?\.(?:inf|nan)$/i;
-/** Sexagesimal do YAML 1.1: `1:30`, `190:20:30.15`. */
+/** YAML 1.1 sexagesimal: `1:30`, `190:20:30.15`. */
 const YAML_SEXAGESIMAL_RE = /^[-+]?\d[\d_]*(?::[0-5]?\d)+(?:\.[\d_]*)?$/;
-/** Inteiros/floats (YAML 1.1 com `_` e `,`, e 1.2 core): `12`, `1_000`, `1,000`, `.5`, `1.`, `1e3`. */
+/** Integers/floats (YAML 1.1 with `_` and `,`, and 1.2 core): `12`, `1_000`, `1,000`, `.5`, `1.`, `1e3`. */
 const YAML_NUMBER_RE = /^[-+]?(?:\d[\d_,]*)?(?:\.[\d_.]*)?(?:[eE][-+]?\d+)?$/;
 const YAML_DATE_RE = /^\d{4}-\d{1,2}-\d{1,2}$/;
 const YAML_TIMESTAMP_RE =
@@ -219,18 +220,18 @@ const YAML_TIMESTAMP_RE =
 const YAML_WORD_RE = /^(?:true|false|yes|no|on|off|null|~|y|n|=|<<)$/i;
 // eslint-disable-next-line no-control-regex
 const YAML_UNSAFE_CHARS_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/;
-/** Substituto solitário (alto sem baixo depois, ou baixo sem alto antes), em unidades UTF-16. */
+/** Lone surrogate (high without a low after it, or low without a high before it), in UTF-16 units. */
 const LONE_SURROGATE_RE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 function looksLikeYamlNumber(v: string): boolean {
   if (YAML_BASED_INT_RE.test(v) || YAML_INF_NAN_RE.test(v) || YAML_SEXAGESIMAL_RE.test(v)) return true;
-  // YAML_NUMBER_RE aceita string vazia/só "e5": exige início de dígito ou ponto.
+  // YAML_NUMBER_RE accepts an empty string/just "e5": require a leading digit or dot.
   const first = v[0] === "-" || v[0] === "+" ? v[1] : v[0];
   if (first === undefined || !(first === "." || (first >= "0" && first <= "9"))) return false;
   return YAML_NUMBER_RE.test(v);
 }
 
-/** JSON.stringify (JSON é YAML válido) + escape de C1/DEL/NEL/U+2028-9/BOM que o JSON deixa literais. */
+/** JSON.stringify (JSON is valid YAML) + escaping of the C1/DEL/NEL/U+2028-9/BOM that JSON leaves literal. */
 function yamlQuote(v: string): string {
   return JSON.stringify(v).replace(
     // eslint-disable-next-line no-control-regex
@@ -240,9 +241,9 @@ function yamlQuote(v: string): string {
 }
 
 /**
- * Valor YAML: escalar simples quando seguro, senão string entre aspas duplas.
- * Cita tudo que um parser YAML 1.1/1.2 leria como outro tipo (bool, null, int
- * decimal/octal/hex/binário/sexagesimal, float, `.inf`/`.nan`, data, `=`, `<<`).
+ * YAML value: plain scalar when safe, otherwise a double-quoted string.
+ * Quotes everything a YAML 1.1/1.2 parser would read as another type (bool, null, decimal/
+ * octal/hex/binary/sexagesimal int, float, `.inf`/`.nan`, date, `=`, `<<`).
  */
 export function yamlValue(v: string): string {
   const needsQuotes =
@@ -262,12 +263,12 @@ export function yamlValue(v: string): string {
 }
 
 /**
- * `fetched_at` é gerado por nós (`formatLocalIso`) e é de propósito um timestamp YAML:
- * só ele escapa da citação que `yamlValue` aplica a datas/timestamps.
+ * `fetched_at` is generated by us (`formatLocalIso`) and is deliberately a YAML timestamp:
+ * it alone escapes the quoting that `yamlValue` applies to dates/timestamps.
  */
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/;
 
-/** Frontmatter YAML (`---`) na ordem do template da spec + linha em branco + corpo. */
+/** YAML frontmatter (`---`) in the order of the spec template + blank line + body. */
 export function renderDocument(fm: Frontmatter, body: string): string {
   const fields: Array<[string, string | undefined]> = [
     ["url", fm.url],
@@ -290,50 +291,50 @@ export function renderDocument(fm: Frontmatter, body: string): string {
 
 // ------------------------------------------------------------------- paginate
 
-/** Fração final do trecho em que procuramos um limite de parágrafo/linha para cortar. */
+/** Final fraction of the excerpt in which we look for a paragraph/line boundary to cut at. */
 const CUT_WINDOW = 0.15;
 
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
 
-/** Escolhe o ponto de corte (exclusivo) em (start, hardEnd]. */
+/** Chooses the (exclusive) cut point in (start, hardEnd]. */
 function chooseCut(doc: string, start: number, hardEnd: number, maxChars: number): number {
   const windowStart = Math.max(start + 1, hardEnd - Math.floor(maxChars * CUT_WINDOW));
-  // Prefere o último limite de parágrafo; depois o último limite de linha.
+  // Prefers the last paragraph boundary; then the last line boundary.
   const para = doc.lastIndexOf("\n\n", hardEnd - 2);
   if (para !== -1 && para + 2 >= windowStart && para + 2 > start) return para + 2;
   const nl = doc.lastIndexOf("\n", hardEnd - 1);
   if (nl !== -1 && nl + 1 >= windowStart && nl + 1 > start) return nl + 1;
-  // Corte duro; não parte um par substituto UTF-16.
+  // Hard cut; does not split a UTF-16 surrogate pair.
   if (hardEnd - 1 > start && isHighSurrogate(doc.charCodeAt(hardEnd - 1))) return hardEnd - 1;
   return hardEnd;
 }
 
-/** Marcador de continuação anexado à resposta truncada (fica FORA do envelope de conteúdo não confiável). */
+/** Continuation marker appended to the truncated response (stays OUTSIDE the untrusted content envelope). */
 export function truncationMarker(startIndex: number, cut: number, total: number): string {
-  return `\n\n---\n[Conteúdo truncado: exibidos caracteres ${startIndex}–${cut} de ${total}. Para continuar, chame novamente com start_index=${cut}]\n`;
+  return `\n\n---\n${CONTENT_TRUNCATED.text} showing characters ${startIndex}–${cut} of ${total}. To continue, call again with start_index=${cut}]\n`;
 }
 
 /**
- * Fatia `[startIndex, startIndex + maxChars)` do documento completo
- * (frontmatter + corpo), cortando num limite de parágrafo/linha quando possível.
- * `next_start_index` é a posição real do corte. Se truncado, anexa o marcador
- * de continuação. O frontmatter só aparece na primeira página porque é o
- * documento inteiro que é fatiado.
+ * Slices `[startIndex, startIndex + maxChars)` of the full document
+ * (frontmatter + body), cutting at a paragraph/line boundary when possible.
+ * `next_start_index` is the actual cut position. If truncated, appends the
+ * continuation marker. The frontmatter only appears on the first page because it is
+ * the whole document that is sliced.
  */
 export function paginate(doc: string, startIndex: number, maxChars: number): PageSlice {
   const total = doc.length;
   if (!Number.isInteger(startIndex) || startIndex < 0) {
-    throw errors.invalidArgument(`start_index inválido: ${startIndex}. Use um inteiro maior ou igual a 0.`);
+    throw errors.invalidArgument(`Invalid start_index: ${startIndex}. Use an integer greater than or equal to 0.`);
   }
   if (!Number.isInteger(maxChars) || maxChars < 1) {
-    throw errors.invalidArgument(`max_chars inválido: ${maxChars}. Use um inteiro maior ou igual a 1.`);
+    throw errors.invalidArgument(`Invalid max_chars: ${maxChars}. Use an integer greater than or equal to 1.`);
   }
   if (total === 0) return { text: "", total_chars: 0, next_start_index: null };
   if (startIndex >= total) {
     throw errors.invalidArgument(
-      `start_index=${startIndex} está além do fim do conteúdo: o documento tem ${total} caracteres no total. Use um start_index entre 0 e ${total - 1}.`,
+      `start_index=${startIndex} is past the end of the content: the document has ${total} characters in total. Use a start_index between 0 and ${total - 1}.`,
     );
   }
 

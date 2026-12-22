@@ -1,52 +1,52 @@
 /**
- * llms.txt (https://llmstxt.org): índice curado em Markdown que sites de documentação publicam em
- * `/llms.txt` (e a versão com o conteúdo completo em `/llms-full.txt`).
+ * llms.txt (https://llmstxt.org): curated Markdown index that documentation sites publish at
+ * `/llms.txt` (and the version with the full content at `/llms-full.txt`).
  *
- * Este módulo tem duas partes:
- *  - funções PURAS (sem I/O): `parseLlmsTxt`, `looksLikeLlmsTxt`, `llmsTxtCandidates`. O parser é a
- *    fonte de URLs reutilizável por outras tools (ex.: crawl);
- *  - `fetchLlmsTxt`: busca os candidatos pelo mesmo `fetchPage` das outras tools (política de rede,
- *    proxy, retry, redirects e limite de corpo), com a opção estreita `textOnly`.
+ * This module has two parts:
+ *  - PURE functions (no I/O): `parseLlmsTxt`, `looksLikeLlmsTxt`, `llmsTxtCandidates`. The parser is the
+ *    URL source reusable by other tools (e.g. crawl);
+ *  - `fetchLlmsTxt`: fetches the candidates through the same `fetchPage` as the other tools (network policy,
+ *    proxy, retry, redirects and body limit), with the narrow `textOnly` option.
  *
- * Princípio: o servidor nunca troca a página pedida por outra coisa. Esta é uma tool separada,
- * chamada de propósito para descobrir as páginas de um site.
+ * Principle: the server never swaps the requested page for something else. This is a separate tool,
+ * called on purpose to discover the pages of a site.
  */
 import { errors, redactUrl, Web2mdError } from "./errors.js";
 import { fetchPage, isDefinitiveMiss, type FetchPageOptions } from "./stages/fetch.js";
 import { sanitizeInline } from "./untrusted.js";
 
-/** Teto padrão de links devolvidos pelo parser (o texto completo continua paginável). */
+/** Default cap on links returned by the parser (the full text can still be paginated). */
 export const MAX_LLMS_LINKS = 500;
-/** Tamanho máximo de título/nome de seção e de descrição no resultado estruturado. */
+/** Maximum size of titles/section names and of descriptions in the structured result. */
 const MAX_TITLE_CHARS = 300;
 const MAX_DESCRIPTION_CHARS = 1000;
 
 export interface LlmsTxtLink {
   title: string;
-  /** URL absoluta http(s), resolvida contra a base. */
+  /** Absolute http(s) URL, resolved against the base. */
   url: string;
   description: string | null;
 }
 
 export interface LlmsTxtSection {
-  /** Nome do H2; "" para links que aparecem antes do primeiro H2. */
+  /** Name of the H2; "" for links that appear before the first H2. */
   name: string;
   links: LlmsTxtLink[];
 }
 
 export interface ParsedLlmsTxt {
   title: string | null;
-  /** Blockquote logo depois do H1 (linhas unidas por espaço), ou null. */
+  /** Blockquote right after the H1 (lines joined with a space), or null. */
   summary: string | null;
   sections: LlmsTxtSection[];
-  /** Total de links válidos encontrados (antes do corte em maxLinks). */
+  /** Total valid links found (before the maxLinks cut). */
   total_links: number;
-  /** true se a lista foi cortada em maxLinks. */
+  /** true if the list was cut at maxLinks. */
   links_truncated: boolean;
 }
 
 export interface ParseLlmsTxtOptions {
-  /** Padrão: MAX_LLMS_LINKS. */
+  /** Default: MAX_LLMS_LINKS. */
   maxLinks?: number;
 }
 
@@ -54,10 +54,10 @@ const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const H1_RE = /^ {0,3}#[ \t]+(.*)$/;
 const H2_RE = /^ {0,3}##[ \t]+(.*)$/;
 const QUOTE_RE = /^ {0,3}>[ \t]?(.*)$/;
-/** Item de lista com link: `- [título](url "opcional"): descrição`. Sem quantificadores aninhados. */
+/** List item with a link: `- [title](url "optional"): description`. No nested quantifiers. */
 const LINK_ITEM_RE = /^[ \t]*[-*+][ \t]+\[([^\]\n]*)\]\([ \t]*<?([^\s()<>]+)>?(?:[ \t]+"[^"\n]*")?[ \t]*\)(.*)$/;
 
-/** Texto do heading sem a sequência de fechamento opcional (`## Título ##`), sem regex com retrocesso. */
+/** Heading text without the optional closing sequence (`## Title ##`), without a backtracking regex. */
 function headingText(raw: string): string {
   const text = raw.trimEnd();
   let end = text.length;
@@ -67,12 +67,12 @@ function headingText(raw: string): string {
   return text[end - 1] === " " || text[end - 1] === "\t" ? text.slice(0, end).trimEnd() : text;
 }
 
-/** Texto inline limpo: uma linha, sem controles/invisíveis, truncado. */
+/** Clean inline text: a single line, no control/invisible characters, truncated. */
 function clean(value: string, max: number): string {
   return sanitizeInline(value, max);
 }
 
-/** URL absoluta http(s), ou null (esquemas como javascript:, mailto: e URLs inválidas são descartados). */
+/** Absolute http(s) URL, or null (schemes such as javascript: and mailto:, and invalid URLs, are discarded). */
 function resolveHttpUrl(raw: string, baseUrl: string): string | null {
   try {
     const url = new URL(raw, baseUrl);
@@ -83,7 +83,7 @@ function resolveHttpUrl(raw: string, baseUrl: string): string | null {
   }
 }
 
-/** Descrição depois do link: `: texto`, ` - texto` ou ` — texto`. */
+/** Description after the link: `: text`, ` - text` or ` — text`. */
 function linkDescription(rest: string): string | null {
   const m = /^[ \t]*(?::|[-–—])[ \t]*(.*)$/.exec(rest);
   const text = m ? m[1]! : rest;
@@ -92,9 +92,9 @@ function linkDescription(rest: string): string | null {
 }
 
 /**
- * Parse puro de um llms.txt: H1 (título), blockquote inicial (resumo), seções H2 e itens de lista com
- * link. URLs relativas são resolvidas contra `baseUrl`; só http(s) entram. Blocos de código são
- * ignorados. Os campos de texto saem em linha única e truncados (são dados da página).
+ * Pure parse of an llms.txt: H1 (title), initial blockquote (summary), H2 sections and list items with a
+ * link. Relative URLs are resolved against `baseUrl`; only http(s) ones are included. Code blocks are
+ * ignored. Text fields come out as a single line and truncated (they are page data).
  */
 export function parseLlmsTxt(text: string, baseUrl: string, opts: ParseLlmsTxtOptions = {}): ParsedLlmsTxt {
   const maxLinks = opts.maxLinks ?? MAX_LLMS_LINKS;
@@ -172,14 +172,14 @@ export function parseLlmsTxt(text: string, baseUrl: string, opts: ParseLlmsTxtOp
   };
 }
 
-/** Corpo que começa como HTML (soft 404 servido como texto). */
+/** Body that starts like HTML (soft 404 served as text). */
 function startsLikeHtml(text: string): boolean {
   return /^\s*<(?:!doctype|html|head|body|\?xml)\b/i.test(text.replace(/^\ufeff/, ""));
 }
 
 /**
- * O corpo parece um llms.txt? `/llms.txt` precisa começar (após espaços) com um H1 `# `.
- * `/llms-full.txt` não tem formato fixo: basta não ser vazio nem HTML.
+ * Does the body look like an llms.txt? `/llms.txt` must start (after whitespace) with an H1 `# `.
+ * `/llms-full.txt` has no fixed format: it only has to be neither empty nor HTML.
  */
 export function looksLikeLlmsTxt(text: string, full = false): boolean {
   const body = text.replace(/^\ufeff/, "");
@@ -189,8 +189,8 @@ export function looksLikeLlmsTxt(text: string, full = false): boolean {
 }
 
 /**
- * Candidatos, em ordem (no máximo 2): se a URL tem um primeiro segmento de diretório
- * (`https://ex.com/docs/x` ou `https://ex.com/docs/`), `<origem>/docs/llms.txt`; depois `<origem>/llms.txt`.
+ * Candidates, in order (at most 2): if the URL has a first directory segment
+ * (`https://ex.com/docs/x` or `https://ex.com/docs/`), `<origin>/docs/llms.txt`; then `<origin>/llms.txt`.
  */
 export function llmsTxtCandidates(pageUrl: string, full = false): string[] {
   const url = new URL(pageUrl);
@@ -203,17 +203,17 @@ export function llmsTxtCandidates(pageUrl: string, full = false): string[] {
 }
 
 export interface FetchedLlmsTxt {
-  /** URL de onde o arquivo veio (depois de redirects). */
+  /** URL the file came from (after redirects). */
   source_url: string;
   text: string;
-  /** Candidatos tentados, na ordem. */
+  /** Candidates tried, in order. */
   tried: string[];
 }
 
 /**
- * Busca o primeiro candidato que existe e parece llms.txt. Ausência (4xx definitivo, content-type
- * não suportado, HTML ou corpo fora do formato) passa para o próximo candidato; 429/5xx esgotados,
- * timeout, erro de rede e bloqueio da política de rede são propagados (nunca viram "ausente").
+ * Fetches the first candidate that exists and looks like llms.txt. Absence (definitive 4xx, unsupported
+ * content type, HTML or a body in the wrong format) moves on to the next candidate; exhausted 429/5xx,
+ * timeout, network error and network policy blocks are propagated (they never become "absent").
  */
 export async function fetchLlmsTxt(pageUrl: string, full: boolean, opts: FetchPageOptions = {}): Promise<FetchedLlmsTxt> {
   let candidates: string[];
@@ -238,6 +238,6 @@ export async function fetchLlmsTxt(pageUrl: string, full: boolean, opts: FetchPa
   const file = full ? "llms-full.txt" : "llms.txt";
   throw new Web2mdError(
     "LLMS_TXT_NOT_FOUND",
-    `O site ${redactUrl(new URL(pageUrl).origin)} não publica ${file} (tentei: ${tried.map(redactUrl).join(", ")}). Para ler uma página específica, use a tool web2md_fetch_markdown.`,
+    `The site ${redactUrl(new URL(pageUrl).origin)} does not publish ${file} (tried: ${tried.map(redactUrl).join(", ")}). To read a specific page, use the web2md_fetch_markdown tool.`,
   );
 }

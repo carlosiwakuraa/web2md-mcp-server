@@ -1,20 +1,20 @@
 /**
- * Etapa 3 — limpeza do DOM (muta o documento).
+ * Step 3 — DOM cleanup (mutates the document).
  *
- * Decisões:
- * - `script[type^="math/"]` (MathJax v2: `math/tex`, `math/mml`) NÃO é removido, pois carrega
- *   o TeX original que a regra de matemática usa.
- * - `svg` é sempre removido (spec). `math` é preservado.
- * - `hidden` / `aria-hidden="true"` são removidos, EXCETO elementos de matemática
- *   (KaTeX `.katex*`, MathJax `.MathJax*`/`mjx-container`, `<math>`, `<annotation>`), seus
- *   descendentes e seus ancestrais (o `.katex-html` de KaTeX tem aria-hidden mas fica; o
- *   conversor decide o que usar — normalmente a anotação TeX de `.katex-mathml`).
- * - `<form>` é removido, exceto quando envolve o conteúdo da página (ASP.NET WebForms: um único
- *   <form> em volta do body): nesse caso é "desembrulhado" (filhos sobem, o form some).
- * - `iframe` de anúncio é removido; iframes de conteúdo (YouTube, Vimeo, player, embed…) ficam.
- * - Grupos de abas (Docusaurus, VitePress, MkDocs Material, ARIA) são reescritos ANTES da remoção de
- *   `hidden`/`button`, senão as abas inativas somem (ver stages/tabs.ts).
- * - O rótulo de linguagem do VitePress (`div.language-x > span.lang`) é removido: não é código.
+ * Decisions:
+ * - `script[type^="math/"]` (MathJax v2: `math/tex`, `math/mml`) is NOT removed, since it carries
+ *   the original TeX that the math rule uses.
+ * - `svg` is always removed (spec). `math` is preserved.
+ * - `hidden` / `aria-hidden="true"` are removed, EXCEPT math elements
+ *   (KaTeX `.katex*`, MathJax `.MathJax*`/`mjx-container`, `<math>`, `<annotation>`), their
+ *   descendants and their ancestors (KaTeX's `.katex-html` has aria-hidden but stays; the
+ *   converter decides what to use — normally the TeX annotation in `.katex-mathml`).
+ * - `<form>` is removed, except when it wraps the page content (ASP.NET WebForms: a single
+ *   <form> around the body): in that case it is "unwrapped" (children move up, the form goes away).
+ * - Ad `iframe`s are removed; content iframes (YouTube, Vimeo, player, embed…) stay.
+ * - Tab groups (Docusaurus, VitePress, MkDocs Material, ARIA) are rewritten BEFORE the removal of
+ *   `hidden`/`button`, otherwise the inactive tabs disappear (see stages/tabs.ts).
+ * - The VitePress language label (`div.language-x > span.lang`) is removed: it is not code.
  */
 import { normalizeTabs } from "./tabs.js";
 
@@ -35,7 +35,7 @@ const MATH_SELECTOR = [
   'script[type^="math/"]',
 ].join(",");
 
-/** Fragmentos que identificam rede de anúncios em qualquer posição. */
+/** Fragments that identify an ad network in any position. */
 const AD_SUBSTRINGS = [
   "doubleclick",
   "googlesyndication",
@@ -45,7 +45,7 @@ const AD_SUBSTRINGS = [
   "sponsor",
 ];
 
-/** Tokens (separados por não-alfanuméricos) que indicam anúncio. */
+/** Tokens (separated by non-alphanumerics) that indicate an ad. */
 const AD_TOKENS = new Set([
   "ad",
   "ads",
@@ -61,7 +61,7 @@ const AD_TOKENS = new Set([
   "adbanner",
 ]);
 
-/** Iframes de conteúdo — preservados mesmo que algum token pareça anúncio. */
+/** Content iframes — preserved even if some token looks like an ad. */
 const CONTENT_IFRAME =
   /youtube|youtu\.be|vimeo|dailymotion|twitch|spotify|soundcloud|codepen|codesandbox|player|embed|video/i;
 
@@ -82,7 +82,7 @@ function isAdIframe(el: Element): boolean {
   const cls = el.getAttribute("class") ?? "";
   const all = `${src} ${id} ${cls}`.toLowerCase();
   if (AD_SUBSTRINGS.some((s) => all.includes(s))) return true;
-  // iframe de conteúdo (player/embed) vence tokens genéricos como "ad"
+  // a content iframe (player/embed) beats generic tokens such as "ad"
   if (CONTENT_IFRAME.test(src)) return false;
   return hasAdToken(src) || hasAdToken(id) || hasAdToken(cls);
 }
@@ -98,37 +98,37 @@ function unwrap(el: Element): void {
   parent.removeChild(el);
 }
 
-/** Etapa 3: remove script/style/noscript/svg/form/button/iframe de anúncio/hidden/aria-hidden. Muta o documento. */
+/** Step 3: removes script/style/noscript/svg/form/button/ad iframes/hidden/aria-hidden. Mutates the document. */
 export function cleanDom(doc: Document): void {
   normalizeTabs(doc);
 
-  // rótulo de linguagem do VitePress, solto ao lado do <pre>
+  // VitePress language label, loose next to the <pre>
   for (const el of Array.from(doc.querySelectorAll('div[class*="language-"] > span.lang'))) el.remove();
 
-  // script (menos MathJax v2), style, noscript, svg, button
+  // script (except MathJax v2), style, noscript, svg, button
   for (const el of Array.from(doc.querySelectorAll("script, style, noscript, svg, button"))) {
     if (el.tagName.toLowerCase() === "script" && /^math\//i.test(el.getAttribute("type") ?? "")) continue;
     el.remove();
   }
 
-  // campos hidden de formulário (ex.: __VIEWSTATE) — sem texto, só ruído
+  // hidden form fields (e.g. __VIEWSTATE) — no text, just noise
   for (const el of Array.from(doc.querySelectorAll('input[type="hidden" i]'))) el.remove();
 
-  // iframes de anúncio
+  // ad iframes
   for (const el of Array.from(doc.querySelectorAll("iframe"))) {
     if (isAdIframe(el)) el.remove();
   }
 
-  // hidden / aria-hidden (preservando matemática)
+  // hidden / aria-hidden (preserving math)
   for (const el of Array.from(doc.querySelectorAll('[hidden], [aria-hidden="true" i]'))) {
-    if (!doc.contains(el)) continue; // já removido junto com um ancestral
+    if (!doc.contains(el)) continue; // already removed along with an ancestor
     const tag = el.tagName.toLowerCase();
     if (tag === "html" || tag === "body") continue;
     if (isMathProtected(el)) continue;
     el.remove();
   }
 
-  // form: remover, exceto se envolve o conteúdo da página (então desembrulha)
+  // form: remove, unless it wraps the page content (then unwrap)
   const bodyLen = doc.body ? textLength(doc.body) : 0;
   for (const form of Array.from(doc.querySelectorAll("form"))) {
     if (!doc.contains(form)) continue;

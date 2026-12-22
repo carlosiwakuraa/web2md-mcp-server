@@ -15,7 +15,7 @@ export type ErrorCode =
   | "CONVERSION_ABORTED"
   | "LLMS_TXT_NOT_FOUND";
 
-/** Erro com mensagem já pronta para o Claude (seção 6 da spec). */
+/** Error whose message is already written for Claude (section 6 of the spec). */
 export class Web2mdError extends Error {
   constructor(
     readonly code: ErrorCode,
@@ -26,21 +26,21 @@ export class Web2mdError extends Error {
   }
 }
 
-/** Mensagem devolvida ao modelo para qualquer erro que não seja Web2mdError (o detalhe vai só para o stderr). */
-export const UNEXPECTED_ERROR_MESSAGE = "Erro interno inesperado; veja o log do servidor";
+/** Message returned to the model for any error that is not a Web2mdError (the detail goes only to stderr). */
+export const UNEXPECTED_ERROR_MESSAGE = "Unexpected internal error; see the server log";
 
 /**
- * Texto seguro para devolver ao cliente MCP: a mensagem de um Web2mdError (já redigida para o modelo)
- * ou, para qualquer outro erro, uma mensagem genérica; o detalhe original fica só no stderr porque pode
- * conter caminhos absolutos, credenciais de proxy ou outros dados internos.
+ * Text that is safe to return to the MCP client: the message of a Web2mdError (already written for the model)
+ * or, for any other error, a generic message; the original detail stays only in stderr because it may
+ * contain absolute paths, proxy credentials or other internal data.
  */
-export function clientErrorMessage(err: unknown, context = "erro inesperado"): string {
+export function clientErrorMessage(err: unknown, context = "unexpected error"): string {
   if (err instanceof Web2mdError) return err.message;
   console.error(`[web2md] ${context}:`, err);
   return UNEXPECTED_ERROR_MESSAGE;
 }
 
-/** Chaves de query cujo valor é mascarado nas mensagens (comparação sem diferenciar maiúsculas). */
+/** Query keys whose value is masked in messages (case-insensitive comparison). */
 const SENSITIVE_QUERY_KEYS = new Set([
   "token",
   "key",
@@ -63,15 +63,15 @@ function isSensitiveKey(rawKey: string): boolean {
   try {
     key = decodeURIComponent(rawKey);
   } catch {
-    // percent-encoding malformado: compara o texto cru.
+    // malformed percent-encoding: compare the raw text.
   }
   return SENSITIVE_QUERY_KEYS.has(key.toLowerCase());
 }
 
 /**
- * Versão segura da URL para mensagens de erro: remove `user:pass@` e troca por `***` o valor de
- * parâmetros sensíveis (token, key, password, sig, ...) na query e no fragmento. Funciona também
- * com texto que não é uma URL válida. Não altera o resto da URL.
+ * Safe version of the URL for error messages: removes `user:pass@` and replaces with `***` the value of
+ * sensitive parameters (token, key, password, sig, ...) in the query and in the fragment. It also works
+ * with text that is not a valid URL. It does not change the rest of the URL.
  */
 export function redactUrl(raw: string): string {
   return raw
@@ -85,64 +85,64 @@ export const errors = {
   invalidUrl: (raw: string) =>
     new Web2mdError(
       "INVALID_URL",
-      `URL inválida: "${redactUrl(raw)}". Use uma URL absoluta http:// ou https://.`,
+      `Invalid URL: "${redactUrl(raw)}". Use an absolute http:// or https:// URL.`,
     ),
   http: (status: number, url: string, retryAfterSeconds?: number) =>
     new Web2mdError(
       "HTTP_ERROR",
-      `Erro HTTP ${status} ao acessar ${redactUrl(url)}` +
+      `HTTP error ${status} while accessing ${redactUrl(url)}` +
         (retryAfterSeconds !== undefined
-          ? `. O servidor pediu para aguardar ${retryAfterSeconds} s antes de nova tentativa; não repeti automaticamente.`
+          ? `. The server asked to wait ${retryAfterSeconds} s before another attempt; I did not retry automatically.`
           : ""),
     ),
   timeout: (url: string, ms: number) =>
     new Web2mdError(
       "TIMEOUT",
-      `Timeout de ${Math.round(ms / 1000)} s ao acessar ${redactUrl(url)}. O servidor não respondeu a tempo; tente novamente.`,
+      `Timeout of ${Math.round(ms / 1000)} s while accessing ${redactUrl(url)}. The server did not respond in time; try again.`,
     ),
   network: (url: string, detail: string) =>
-    new Web2mdError("NETWORK_ERROR", `Falha de rede ao acessar ${redactUrl(url)}: ${detail}`),
-  /** `proxy` é sempre o rótulo "host:porta", nunca a URL completa (pode ter credenciais). */
+    new Web2mdError("NETWORK_ERROR", `Network failure while accessing ${redactUrl(url)}: ${detail}`),
+  /** `proxy` is always the "host:port" label, never the full URL (which may contain credentials). */
   proxyConnect: (proxy: string, url: string, detail: string) =>
     new Web2mdError(
       "PROXY_ERROR",
-      `Falha ao conectar ao proxy ${proxy} ao acessar ${redactUrl(url)}:${detail}. Verifique HTTPS_PROXY/HTTP_PROXY e se o proxy está acessível.`,
+      `Failed to connect to proxy ${proxy} while accessing ${redactUrl(url)}:${detail}. Check HTTPS_PROXY/HTTP_PROXY and whether the proxy is reachable.`,
     ),
   proxyAuth: (proxy: string, url: string) =>
     new Web2mdError(
       "PROXY_ERROR",
-      `O proxy ${proxy} exige autenticação (HTTP 407) ao acessar ${redactUrl(url)}. Informe usuário e senha na URL do proxy (http://usuario:senha@host:porta) ou confira as credenciais.`,
+      `The proxy ${proxy} requires authentication (HTTP 407) while accessing ${redactUrl(url)}. Provide the user and password in the proxy URL (http://user:password@host:port) or check the credentials.`,
     ),
   proxyRefused: (proxy: string, url: string, status: number) =>
     new Web2mdError(
       "PROXY_ERROR",
-      `O proxy ${proxy} recusou a conexão com ${redactUrl(url)} (HTTP ${status}). O destino pode estar bloqueado pelo proxy ou fora do ar.`,
+      `The proxy ${proxy} refused the connection to ${redactUrl(url)} (HTTP ${status}). The destination may be blocked by the proxy or down.`,
     ),
-  /** `varName` é o nome da variável de ambiente; o valor nunca entra na mensagem. */
+  /** `varName` is the name of the environment variable; the value never goes into the message. */
   proxyConfig: (varName: string) =>
     new Web2mdError(
       "PROXY_ERROR",
-      `Configuração de proxy inválida em ${varName}. Use o formato http://host:porta (ou http://usuario:senha@host:porta).`,
+      `Invalid proxy configuration in ${varName}. Use the format http://host:port (or http://user:password@host:port).`,
     ),
   unsupportedContentType: (contentType: string, url: string) =>
     new Web2mdError(
       "UNSUPPORTED_CONTENT_TYPE",
-      `Content-type não suportado (${contentType || "desconhecido"}) em ${redactUrl(url)}. Esta ferramenta converte apenas páginas HTML (ou Markdown nativo).`,
+      `Unsupported content type (${contentType || "unknown"}) at ${redactUrl(url)}. This tool only converts HTML pages (or native Markdown).`,
     ),
   emptyContent: (mode: "article" | "full") =>
     new Web2mdError(
       "EMPTY_CONTENT",
       mode === "article"
-        ? 'A página ficou vazia após a extração do conteúdo principal. Tente novamente com mode="full".'
-        : "A página não tem conteúdo de texto para converter.",
+        ? 'The page was empty after extracting the main content. Try again with mode="full".'
+        : "The page has no text content to convert.",
     ),
   jsRequired: (url: string) =>
     new Web2mdError(
       "JS_REQUIRED",
-      `A página ${redactUrl(url)} provavelmente depende de JavaScript para renderizar o conteúdo (pouco texto e muitos <script>). Esta versão não executa JavaScript.`,
+      `The page ${redactUrl(url)} probably depends on JavaScript to render its content (little text and many <script> tags). This version does not execute JavaScript.`,
     ),
   invalidArgument: (detail: string) => new Web2mdError("INVALID_ARGUMENT", detail),
-  /** `message` já vem pronta (lista os headings disponíveis); ver stages/outline.ts. */
+  /** `message` comes ready-made (it lists the available headings); see stages/outline.ts. */
   sectionNotFound: (message: string) => new Web2mdError("SECTION_NOT_FOUND", message),
   sectionAmbiguous: (message: string) => new Web2mdError("SECTION_AMBIGUOUS", message),
 };

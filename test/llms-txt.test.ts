@@ -159,7 +159,7 @@ describe("fetchLlmsTxt", () => {
     const err = (await fetchLlmsTxt("https://ex.com/docs/x", false, { fetchImpl: r.fetchImpl }).catch((e) => e)) as Web2mdError;
     expect(err).toBeInstanceOf(Web2mdError);
     expect(err.code).toBe("LLMS_TXT_NOT_FOUND");
-    expect(err.message).toContain("não publica llms.txt");
+    expect(err.message).toContain("does not publish llms.txt");
     expect(err.message).toContain("https://ex.com/docs/llms.txt");
     expect(err.message).toContain("web2md_fetch_markdown");
   });
@@ -201,7 +201,7 @@ describe("handleSiteIndex", () => {
     const out = await handleSiteIndex(input(), { fetchOpts: { fetchImpl: r.fetchImpl }, save });
     expect(out.isError).toBeUndefined();
     const text = (out.content[0] as { text: string }).text;
-    expect(text).toMatch(/^Conteúdo extraído de página web externa/);
+    expect(text).toMatch(/^Content extracted from an external web page/);
     expect(text).toContain('<<<WEB2MD_UNTRUSTED_CONTENT id=');
     expect(text).toContain('source="https://ex.com/docs/llms.txt"');
     expect(text).toContain("url: https://ex.com/docs/llms.txt");
@@ -213,7 +213,7 @@ describe("handleSiteIndex", () => {
     expect(sc.sections[0].links[0].url).toBe("https://ex.com/docs/start.md");
     expect(sc.next_start_index).toBeNull();
     expect(sc.saved_path).toBe("/tmp/web2md-test/ex.com_llms.txt.md");
-    expect(saved.at(-1)).toContain("<!-- web2md: conteúdo extraído de página web externa");
+    expect(saved.at(-1)).toContain("<!-- web2md: content extracted from an external web page");
   });
 
   it("pagina com max_chars/start_index e põe o marcador fora do envelope", async () => {
@@ -223,7 +223,7 @@ describe("handleSiteIndex", () => {
     expect(sc.next_start_index).toBeGreaterThan(0);
     const text = (first.content[0] as { text: string }).text;
     const close = text.indexOf("<<<END_WEB2MD_UNTRUSTED_CONTENT");
-    expect(text.indexOf("[Conteúdo truncado:")).toBeGreaterThan(close);
+    expect(text.indexOf("[Content truncated:")).toBeGreaterThan(close);
     const second = await handleSiteIndex(input({ max_chars: 200, start_index: sc.next_start_index }), {
       fetchOpts: { fetchImpl: r.fetchImpl },
       save,
@@ -251,14 +251,14 @@ describe("handleSiteIndex", () => {
     expect(sc.total_links).toBe(520);
     expect(sc.sections[0].links).toHaveLength(500);
     const text = (out.content[0] as { text: string }).text;
-    expect(text.indexOf("[Índice truncado:")).toBeGreaterThan(text.indexOf("<<<END_WEB2MD_UNTRUSTED_CONTENT"));
+    expect(text.indexOf("[Index truncated:")).toBeGreaterThan(text.indexOf("<<<END_WEB2MD_UNTRUSTED_CONTENT"));
   });
 
   it("ausência vira isError com a mensagem clara", async () => {
     const r = recorder(() => res("nf", null, 404));
     const out = await handleSiteIndex(input(), { fetchOpts: { fetchImpl: r.fetchImpl }, save });
     expect(out.isError).toBe(true);
-    expect((out.content[0] as { text: string }).text).toContain("não publica llms.txt");
+    expect((out.content[0] as { text: string }).text).toContain("does not publish llms.txt");
   });
 
   it("schema é estrito e tem os padrões esperados", () => {

@@ -265,7 +265,7 @@ describe("cache de respostas: política de rede antes do hit", () => {
     expect((await get("https://exemplo.com/p", fetchImpl, {}, { env: allow })).cache).toBe("hit");
     // Sem a variável, o cache não serve: vai à rede e o redirect é recusado.
     const redirectAgain = sequence([() => new Response(null, { status: 301, headers: { location: "http://exemplo.com/p" } })]);
-    await expect(get("https://exemplo.com/p", redirectAgain.fetchImpl)).rejects.toThrow(/https:\/\/ para http:\/\//);
+    await expect(get("https://exemplo.com/p", redirectAgain.fetchImpl)).rejects.toThrow(/https:\/\/ to http:\/\//);
     expect(redirectAgain.calls).toHaveLength(1);
   });
 
@@ -452,7 +452,7 @@ describe("cache de respostas: pipeline", () => {
     expect(outline.headings?.length).toBeGreaterThan(0);
     const links = await runPipeline(input({ include_links: true }), { fetchImpl, cache });
     expect(links.cache).toBe("hit");
-    expect(links.document).toContain("Links da página");
+    expect(links.document).toContain("Page links");
     const bypass = await runPipeline(input({ cache: "bypass" }), { fetchImpl, cache });
     expect(bypass.cache).toBe("bypass");
     expect(calls).toHaveLength(2);

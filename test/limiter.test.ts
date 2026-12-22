@@ -79,7 +79,7 @@ describe("runPipeline: teto global de requisições", () => {
       fetched = true;
       throw new Error("não deveria buscar");
     }) as unknown as typeof fetch;
-    await expect(runPipeline(input as never, { fetchImpl }, { requestLimiter: limiter })).rejects.toThrow(/Servidor ocupado/);
+    await expect(runPipeline(input as never, { fetchImpl }, { requestLimiter: limiter })).rejects.toThrow(/Server busy/);
     expect(fetched).toBe(false);
     release();
     expect(limiter.active).toBe(0);

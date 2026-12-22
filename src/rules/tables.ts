@@ -6,12 +6,12 @@ import { mediaInfo } from "./embedded.js";
 import { extractMath, formatMath, isMathRoot } from "./math.js";
 
 /**
- * Tabelas.
- *  - Simples  -> tabela GFM (cabeçalho = <thead> ou primeira linha).
- *  - Complexas (colspan/rowspan > 1, blocos em células, tabela aninhada, vários <thead>)
- *    -> HTML embutido limpo (sem class/style/id), indentado, cercado por linhas em branco.
- *  - Tabela de uma única célula (layout) -> o conteúdo da célula, sem tabela.
- *  - <caption> -> parágrafo em negrito antes da tabela GFM (ou <caption> no HTML).
+ * Tables.
+ *  - Simple  -> GFM table (header = <thead> or first row).
+ *  - Complex (colspan/rowspan > 1, blocks in cells, nested table, several <thead>)
+ *    -> clean embedded HTML (no class/style/id), indented, surrounded by blank lines.
+ *  - Single-cell table (layout) -> the content of the cell, without a table.
+ *  - <caption> -> bold paragraph before the GFM table (or <caption> in the HTML).
  */
 
 const BLOCK_IN_CELL = "p, ul, ol, pre, table, blockquote, div, h1, h2, h3, h4, h5, h6, dl, hr, figure, details";
@@ -44,7 +44,7 @@ function alignOf(cell: Element): Align {
 
 interface TableModel {
   caption: Element | null;
-  /** Linhas por seção, na ordem do documento (tfoot vai para o fim na versão GFM). */
+  /** Rows by section, in document order (tfoot goes to the end in the GFM version). */
   sections: { kind: "thead" | "tbody" | "tfoot" | "direct"; rows: Element[] }[];
 }
 
@@ -71,9 +71,9 @@ function cellsOf(row: Element): Element[] {
   });
 }
 
-// ---------------------------------------------------------------- células (GFM)
+// ---------------------------------------------------------------- cells (GFM)
 
-/** Desembrulha `<td><p>x</p></td>` / `<td><div><p>x</p></div></td>`. */
+/** Unwraps `<td><p>x</p></td>` / `<td><div><p>x</p></div></td>`. */
 function unwrapSingleBlocks(cell: Element): void {
   for (let guard = 0; guard < 6; guard++) {
     let only: Element | null = null;
@@ -91,11 +91,11 @@ function unwrapSingleBlocks(cell: Element): void {
 }
 
 function hasBlock(cell: Element): boolean {
-  // domino devolve undefined (não null) quando não encontra
+  // domino returns undefined (not null) when nothing is found
   return !!cell.querySelector(BLOCK_IN_CELL);
 }
 
-/** Cópia da célula pronta para conversão, ou null se houver blocos que o GFM não suporta. */
+/** Copy of the cell ready for conversion, or null if it has blocks that GFM does not support. */
 function prepareCell(cell: Element): Element | null {
   const clone = cell.cloneNode(true) as Element;
   unwrapSingleBlocks(clone);
@@ -109,7 +109,7 @@ function prepareCell(cell: Element): Element | null {
   return clone;
 }
 
-/** `$$\ntex\n$$` -> `$tex$` (linear: cada busca avança, e sem fechamento nada mais casa). */
+/** `$$\ntex\n$$` -> `$tex$` (linear: each search moves forward, and without a closer nothing else matches). */
 function displayMathToInline(md: string): string {
   let out = "";
   let last = 0;
@@ -126,7 +126,7 @@ function displayMathToInline(md: string): string {
   return last === 0 ? md : out + md.slice(last);
 }
 
-/** Tira `<br>` (com espaço em volta) do início e do fim. */
+/** Strips `<br>` (with surrounding whitespace) from the start and end. */
 function trimBreaks(md: string): string {
   let start = 0;
   while (md.startsWith("<br>", start)) {
@@ -143,7 +143,7 @@ function trimBreaks(md: string): string {
   return md.slice(start, end);
 }
 
-/** Escapa `|` não escapado (número par de contrabarras antes): quebraria a tabela. */
+/** Escapes unescaped `|` (even number of backslashes before it): it would break the table. */
 function escapePipes(md: string): string {
   if (!md.includes("|")) return md;
   let out = "";
@@ -159,7 +159,7 @@ function escapePipes(md: string): string {
 function inlineMarkdown(td: TurndownService, prepared: Element): string {
   let md = td.turndown(prepared as unknown as HTMLElement);
   md = md.split(BR_MARK).join("<br>");
-  // matemática display dentro de célula vira inline
+  // display math inside a cell becomes inline
   md = displayMathToInline(md);
   md = collapseLineBreaks(md).trim();
   md = trimBreaks(md).trim();
@@ -216,13 +216,13 @@ function toGfm(td: TurndownService, model: TableModel): string | null {
   return `\n\n${caption ? `${caption}\n\n` : ""}${lines.join("\n")}\n\n`;
 }
 
-// ---------------------------------------------------------------- HTML embutido
+// ---------------------------------------------------------------- embedded HTML
 
 function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** Valor de atributo numa única linha (uma quebra viraria linha nova no Markdown, ex.: `# INJETADO`). */
+/** Attribute value on a single line (a break would become a new line in the Markdown, e.g. `# INJECTED`). */
 function escAttr(s: string): string {
   return s
     .replace(/\s+/g, " ")
@@ -232,7 +232,7 @@ function escAttr(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
-/** Início de linha dentro de `<pre>` que viraria heading/cerca no Markdown: usa entidade numérica. */
+/** Start of a line inside `<pre>` that would become a heading/fence in the Markdown: uses a numeric entity. */
 function escapeLineStarts(text: string): string {
   return text.replace(/^([ \t]*)([#`~])/gm, (_m, ws: string, c: string) => `${ws}&#${c.charCodeAt(0)};`);
 }
@@ -307,7 +307,7 @@ function serializeElement(el: Element, ctx: ConvertContext): string {
     const inner = serializeChildren(el, ctx);
     const href = el.getAttribute("href");
     if (!href) return inner;
-    // Allowlist de esquemas sobre a URL resolvida; fora dela o link cai e fica o texto.
+    // Scheme allowlist on the resolved URL; outside it the link is dropped and the text stays.
     const safe = safeLinkHref(ctx.resolveUrl(href));
     if (!safe) return inner;
     if (!inner.trim()) return "";
@@ -321,7 +321,7 @@ function serializeElement(el: Element, ctx: ConvertContext): string {
   }
   if (tag === "pre") {
     const text = trimEndSet(el.textContent ?? "", "\n");
-    // linha em branco encerraria o bloco HTML do CommonMark: usa entidade
+    // a blank line would end the CommonMark HTML block: uses an entity
     const safe = escapeLineStarts(escHtml(text)).replace(/\n{2,}/g, (m) => `\n${"&#10;".repeat(m.length - 1)}`);
     return `<pre><code>${safe}</code></pre>`;
   }
@@ -388,7 +388,7 @@ function serializeTable(table: Element, ctx: ConvertContext, depth: number, comp
   return lines.join(nl);
 }
 
-// ---------------------------------------------------------------- regra
+// ---------------------------------------------------------------- rule
 
 export const registerTableRules: RuleRegistrar = (td: TurndownService, ctx) => {
   td.addRule("web2md-table", {
@@ -399,7 +399,7 @@ export const registerTableRules: RuleRegistrar = (td: TurndownService, ctx) => {
       const allRows = model.sections.flatMap((s) => s.rows);
       if (allRows.length === 0 && !model.caption) return "";
 
-      // Tabela de layout com uma única célula: devolve só o conteúdo.
+      // Layout table with a single cell: returns only the content.
       if (allRows.length === 1) {
         const cells = cellsOf(allRows[0]!);
         if (cells.length === 1) {

@@ -269,7 +269,7 @@ describe("web2md_crawl", () => {
     // Nunca o conteúdo das páginas na resposta.
     expect(text).not.toContain(SECRET);
     expect(JSON.stringify(structured)).not.toContain(SECRET);
-    expect(text).toContain("Crawl concluído: 3 página(s)");
+    expect(text).toContain("Crawl finished: 3 page(s)");
   });
 
   it("sitemap index: lê Sitemap: do robots.txt, um nível de aninhamento e no máximo 5 filhos da mesma origem", async () => {
@@ -394,7 +394,7 @@ describe("web2md_crawl", () => {
     );
     expect(result.isError).toBe(true);
     expect(structured.source_used).toBe("llms");
-    expect(text).toContain("Nenhum llms.txt encontrado");
+    expect(text).toContain("No llms.txt found");
   });
 
   it("sitemap tem precedência sobre llms.txt em auto", async () => {
@@ -415,7 +415,7 @@ describe("web2md_crawl", () => {
     const { structured, result, text } = await crawl({ url: `${ORIGIN}/docs/`, source: "sitemap" }, { "/docs/": html("Raiz") });
     expect(result.isError).toBe(true);
     expect(structured.source_used).toBe("sitemap");
-    expect(text).toContain("Nenhum sitemap encontrado");
+    expect(text).toContain("No sitemap found");
   });
 
   it("prefixo e origem: links para fora não entram", async () => {
@@ -462,7 +462,7 @@ describe("web2md_crawl", () => {
     expect(structured.truncated).toBe(true);
     expect(structured.discovered).toBe(5);
     expect(structured.skipped.map((s) => s.reason)).toEqual(["limit", "limit", "limit"]);
-    expect(text).toContain("Limite de max_pages (2)");
+    expect(text).toContain("max_pages limit (2)");
   });
 
   it("max_pages no modo links", async () => {
@@ -579,7 +579,7 @@ describe("web2md_crawl", () => {
     // Depois do 429, nenhuma outra página foi pedida antes do prazo.
     expect(requested).not.toContain(`${ORIGIN}/docs/b`);
     expect(structured.failed.map((f) => new URL(f.url).pathname)).toEqual(["/docs/a", "/docs/b", "/docs/c"]);
-    expect(structured.failed[1]!.error).toContain("Prazo do crawl");
+    expect(structured.failed[1]!.error).toContain("Crawl deadline");
   }, 10_000);
 });
 

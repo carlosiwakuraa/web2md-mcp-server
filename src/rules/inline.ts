@@ -1,6 +1,6 @@
 /**
- * Regras inline do Turndown: texto (escape), strong/em/del, code inline, links,
- * imagens e checkboxes soltos. Também normaliza NBSP -> espaço antes da conversão.
+ * Turndown inline rules: text (escaping), strong/em/del, inline code, links,
+ * images and stray checkboxes. Also normalizes NBSP -> space before the conversion.
  */
 import type TurndownService from "turndown";
 import { trimEndSet, trimStartSet } from "../text-util.js";
@@ -10,18 +10,18 @@ import { safeImageSrc, safeLinkHref } from "../url-safety.js";
 // ------------------------------------------------------------------- escape
 
 /**
- * Escapa texto comum (nunca é chamado pelo Turndown para texto dentro de
- * `code`/`pre`). Decisões:
- * - `*`, `[`, `]`, `` ` ``, `|` e `\` (antes de pontuação ASCII ou no fim) sempre.
- * - `_` só quando pode abrir/fechar ênfase: `snake_case` (alfanumérico dos dois
- *   lados) fica intacto; `_x`, `x_`, `__init__` são escapados.
- * - Início do nó de texto: `#`..`######` seguido de espaço/fim, `>`, `-`/`+`/`*`
- *   seguidos de espaço, `---`/`===` (setext/hr), `1.`/`1)`, cercas `~~~`/```.
- * - `<` só se puder iniciar tag/autolink/comentário (`<a`, `</`, `<!`, `<?`);
- *   `a < b` fica intacto. `&` só se parecer entidade (`&amp;`, `&#38;`).
- * - `~~` (tachado GFM).
- * - NBSP vira espaço normal.
- * Não escapa `$` (preços são comuns demais).
+ * Escapes ordinary text (Turndown never calls it for text inside
+ * `code`/`pre`). Decisions:
+ * - `*`, `[`, `]`, `` ` ``, `|` and `\` (before ASCII punctuation or at the end) always.
+ * - `_` only when it can open/close emphasis: `snake_case` (alphanumeric on both
+ *   sides) stays intact; `_x`, `x_`, `__init__` are escaped.
+ * - Start of the text node: `#`..`######` followed by space/end, `>`, `-`/`+`/`*`
+ *   followed by a space, `---`/`===` (setext/hr), `1.`/`1)`, `~~~`/``` fences.
+ * - `<` only if it can start a tag/autolink/comment (`<a`, `</`, `<!`, `<?`);
+ *   `a < b` stays intact. `&` only if it looks like an entity (`&amp;`, `&#38;`).
+ * - `~~` (GFM strikethrough).
+ * - NBSP becomes a normal space.
+ * Does not escape `$` (prices are far too common).
  */
 export function escapeMarkdown(text: string): string {
   let s = text.replace(/ /g, " ");
@@ -34,7 +34,7 @@ export function escapeMarkdown(text: string): string {
   s = s.replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_");
   s = s.replace(/<(?=[A-Za-z/!?])/g, "\\<");
   s = s.replace(/&(?=#?\w+;)/g, "\\&");
-  // Início de linha (início do nó de texto).
+  // Start of line (start of the text node).
   s = s.replace(/^(#{1,6})(?=\s|$)/, "\\$1");
   s = s.replace(/^>/, "\\>");
   s = s.replace(/^([-+])(?=\s|$)/, "\\$1");
@@ -44,15 +44,15 @@ export function escapeMarkdown(text: string): string {
 }
 
 /**
- * Escape para texto que vai numa linha de heading (`# ...`) fora de tabela: como
- * `escapeMarkdown`, mas sem escapar `|` (que só tem significado em tabelas).
- * O chamador já colapsou as quebras de linha.
+ * Escaping for text that goes on a heading line (`# ...`) outside a table: like
+ * `escapeMarkdown`, but without escaping `|` (which only has meaning in tables).
+ * The caller has already collapsed the line breaks.
  */
 export function escapeHeadingText(text: string): string {
   return escapeMarkdown(text).replace(/\\\|/g, "|");
 }
 
-// ---------------------------------------------------------------- utilitários
+// ------------------------------------------------------------------ utilities
 
 function ancestorNamed(node: Node, names: readonly string[]): boolean {
   let p = node.parentNode;
@@ -73,7 +73,7 @@ function escapeTitle(title: string): string {
   return title.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-/** Destino de link/imagem: %-encode de espaços/controle/`<>\`, parênteses desbalanceados escapados. */
+/** Link/image destination: %-encodes spaces/controls/`<>\`, unbalanced parentheses are escaped. */
 export function formatDestination(url: string): string {
   const s = url.trim().replace(/[\u0000- \u007f<>\\]/g, (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"));
   const bad = new Set<number>();
@@ -92,7 +92,7 @@ export function formatDestination(url: string): string {
   return out;
 }
 
-/** Em texto de link/alt: remove quebras de parágrafo (não pode ter linha em branco). */
+/** In link/alt text: removes paragraph breaks (it cannot contain a blank line). */
 function inlineLinkText(content: string): string {
   return content
     .trim()
@@ -110,7 +110,7 @@ interface SrcsetCandidate {
   value: number;
 }
 
-/** Parse de srcset conforme o algoritmo do HTML (URLs podem conter vírgulas). */
+/** Parses srcset according to the HTML algorithm (URLs may contain commas). */
 export function parseSrcset(srcset: string): SrcsetCandidate[] {
   const out: SrcsetCandidate[] = [];
   let i = 0;
@@ -146,7 +146,7 @@ export function parseSrcset(srcset: string): SrcsetCandidate[] {
   return out;
 }
 
-/** URL do candidato de maior resolução (largura `w` se houver, senão densidade `x`). */
+/** URL of the highest-resolution candidate (`w` width if present, otherwise `x` density). */
 export function pickLargestSrcset(srcset: string): string {
   const cands = parseSrcset(srcset);
   if (cands.length === 0) return "";
@@ -212,12 +212,12 @@ function normalizeNbsp(node: Node): void {
   }
 }
 
-// ------------------------------------------------------------------ registrar
+// ------------------------------------------------------------------ register
 
 export const registerInlineRules: RuleRegistrar = (td: TurndownService, ctx: ConvertContext) => {
   td.escape = escapeMarkdown;
 
-  // NBSP fora de code/pre vira espaço normal (antes do colapso de whitespace).
+  // NBSP outside code/pre becomes a normal space (before whitespace collapsing).
   const originalTurndown = td.turndown.bind(td);
   td.turndown = (input) => {
     if (typeof input !== "string" && input && typeof input.cloneNode === "function") {
@@ -228,14 +228,14 @@ export const registerInlineRules: RuleRegistrar = (td: TurndownService, ctx: Con
     return originalTurndown(input);
   };
 
-  // ------------------------------------------------------------ ênfase
+  // ------------------------------------------------------------ emphasis
 
   const emphasis = (key: string, filter: TurndownService.TagName[], names: string[], delimiter: () => string) => {
     td.addRule(key, {
       filter,
       replacement: (content, node) => {
         if (!content.trim()) return "";
-        // Mesma ênfase aninhada não duplica delimitador.
+        // The same emphasis nested does not duplicate the delimiter.
         if (ancestorNamed(node, names)) return content;
         const d = delimiter();
         const trimmed = content.trim();
@@ -291,11 +291,11 @@ export const registerInlineRules: RuleRegistrar = (td: TurndownService, ctx: Con
       if (isPermalink(node, rawHref, plain)) return "";
 
       const url = rawHref.startsWith("#") ? rawHref : ctx.resolveUrl(rawHref);
-      // Allowlist de esquemas sobre a URL resolvida (o parser WHATWG já removeu tabs/controles):
-      // javascript:, data:, vbscript:, file: etc. perdem o link e ficam só com o texto.
+      // Scheme allowlist on the resolved URL (the WHATWG parser has already removed tabs/controls):
+      // javascript:, data:, vbscript:, file: etc. lose the link and keep only the text.
       if (!safeLinkHref(url)) return text;
 
-      // Texto == URL -> autolink.
+      // Text == URL -> autolink.
       if (!node.querySelector("img")) {
         const absolute = /^[a-z][a-z0-9+.-]{1,31}:[^\s<>]*$/i.test(url);
         if (absolute && (plain === url || (plain === rawHref && /^[a-z][a-z0-9+.-]*:/i.test(rawHref)))) return `<${url}>`;
@@ -308,7 +308,7 @@ export const registerInlineRules: RuleRegistrar = (td: TurndownService, ctx: Con
     },
   });
 
-  // ------------------------------------------------------------ imagens
+  // ------------------------------------------------------------ images
 
   td.addRule("w2m-image", {
     filter: "img",
@@ -323,7 +323,7 @@ export const registerInlineRules: RuleRegistrar = (td: TurndownService, ctx: Con
     },
   });
 
-  // Checkboxes (task list é tratada em li) e inputs soltos não geram texto.
+  // Checkboxes (task lists are handled in li) and stray inputs produce no text.
   td.addRule("w2m-input", {
     filter: "input",
     replacement: () => "",

@@ -1,10 +1,10 @@
-// Gera icon.png (512x512) sem dependências: fundo azul arredondado com uma seta
-// para baixo (página -> Markdown). Uso: node scripts/make-icon.mjs
+// Generates icon.png (512x512) with no dependencies: rounded blue background with an arrow
+// pointing down (page -> Markdown). Usage: node scripts/make-icon.mjs
 import { deflateSync } from "node:zlib";
 import { writeFileSync } from "node:fs";
 
 const N = 512;
-const S = 256; // as formas são definidas num espaço 256x256 e escaladas
+const S = 256; // shapes are defined in a 256x256 space and scaled
 const px = Buffer.alloc(N * N * 4);
 
 function inRoundedRect(x, y, r) {
@@ -14,9 +14,9 @@ function inRoundedRect(x, y, r) {
 }
 
 function inArrow(x, y) {
-  // haste
+  // shaft
   if (x >= 108 && x <= 148 && y >= 56 && y <= 140) return true;
-  // ponta (triângulo)
+  // head (triangle)
   if (y >= 130 && y <= 196) {
     const half = (196 - y) * 0.95;
     if (Math.abs(x - 128) <= half) return true;
@@ -30,11 +30,11 @@ for (let py = 0; py < N; py++) {
     const x = (pxx * S) / N;
     const y = (py * S) / N;
     const o = (py * N + pxx) * 4;
-    if (!inRoundedRect(x, y, 48)) continue; // transparente
+    if (!inRoundedRect(x, y, 48)) continue; // transparent
     if (inArrow(x, y)) {
       px.set([255, 255, 255, 255], o);
     } else {
-      const t = y / S; // gradiente vertical
+      const t = y / S; // vertical gradient
       px.set([Math.round(37 + 20 * t), Math.round(99 + 10 * t), Math.round(235 - 40 * t), 255], o);
     }
   }
@@ -67,7 +67,7 @@ function chunk(type, data) {
 const ihdr = Buffer.alloc(13);
 ihdr.writeUInt32BE(N, 0);
 ihdr.writeUInt32BE(N, 4);
-ihdr[8] = 8; // profundidade
+ihdr[8] = 8; // bit depth
 ihdr[9] = 6; // RGBA
 const png = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -76,4 +76,4 @@ const png = Buffer.concat([
   chunk("IEND", Buffer.alloc(0)),
 ]);
 writeFileSync(new URL("../icon.png", import.meta.url), png);
-console.log(`icon.png gerado (${png.length} bytes)`);
+console.log(`icon.png generated (${png.length} bytes)`);

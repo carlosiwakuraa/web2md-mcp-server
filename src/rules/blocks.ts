@@ -1,14 +1,14 @@
 /**
- * Regras de bloco do Turndown: títulos (com âncoras de id), blocos de código,
- * listas (inclui task list), blockquote, hr, br e listas de definição.
+ * Turndown block rules: headings (with id anchors), code blocks,
+ * lists (including task lists), blockquote, hr, br and definition lists.
  */
 import type TurndownService from "turndown";
 import { collapseLineBreaks, escapeTrailingHashes, stripSpaceAndControls, trimEndSet, trimNewlines } from "../text-util.js";
 import type { RuleRegistrar } from "../types.js";
 
-// ---------------------------------------------------------------- utilitários
+// ------------------------------------------------------------------ utilities
 
-/** Mesma lista de blocos do Turndown (nomes em maiúsculas). */
+/** Same block list as Turndown (names in upper case). */
 const BLOCK_NAMES = new Set([
   "ADDRESS", "ARTICLE", "ASIDE", "AUDIO", "BLOCKQUOTE", "BODY", "CANVAS", "CENTER", "DD", "DIR", "DIV", "DL", "DT",
   "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "FRAMESET", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER",
@@ -26,8 +26,8 @@ function hasContent(el: Element): boolean {
 }
 
 /**
- * Filhos elemento via firstChild/nextSibling. `el.children` do JSDOM é um Proxy cujo acesso por índice
- * é O(n) (namedItem), o que tornava listas com milhares de itens quadráticas.
+ * Element children via firstChild/nextSibling. JSDOM's `el.children` is a Proxy whose access by index
+ * is O(n) (namedItem), which made lists with thousands of items quadratic.
  */
 function elementChildren(el: Element): Element[] {
   const out: Element[] = [];
@@ -60,11 +60,11 @@ function emptyNamedAnchor(n: Node): Element | null {
 function headingIds(node: Element): string[] {
   const ids: string[] = [];
   const add = (v: string | null | undefined) => {
-    // Ids não têm whitespace nem controles; `\n# INJETADO` num id viraria uma linha de heading no corpo.
+    // Ids have no whitespace or controls; `\n# INJECTED` in an id would become a heading line in the body.
     const t = stripSpaceAndControls(v ?? "");
     if (t && !ids.includes(t)) ids.push(t);
   };
-  // `<a name="x"></a><h2>` imediatamente antes do título.
+  // `<a name="x"></a><h2>` immediately before the heading.
   const before: Element[] = [];
   for (let p = node.previousSibling; p; p = p.previousSibling) {
     if (p.nodeType === 3 && !/\S/.test((p as Text).data)) continue;
@@ -128,7 +128,7 @@ function detectLanguage(pre: Element): string {
   return /^(none|plain)$/i.test(lang) ? "" : lang;
 }
 
-/** Texto literal de um `pre`: `<br>` vira \n, spans de highlight são achatados, números de linha ignorados. */
+/** Literal text of a `pre`: `<br>` becomes \n, highlight spans are flattened, line numbers ignored. */
 function collectPreText(node: Node, out: { s: string }): void {
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (child.nodeType === 3 || child.nodeType === 4) {
@@ -145,7 +145,7 @@ function collectPreText(node: Node, out: { s: string }): void {
     const tokens = classTokens(el);
     if (tokens.some((t) => LINE_NUMBER_CLASS.test(t)) || el.hasAttribute("data-line-number")) continue;
     collectPreText(el, out);
-    // Linhas em spans `.line` sem \n entre elas: insere a quebra.
+    // Lines in `.line` spans without \n between them: insert the break.
     const parentName = el.parentNode?.nodeName;
     if ((parentName === "PRE" || parentName === "CODE") && tokens.some((t) => LINE_CLASS.test(t))) {
       const next = el.nextSibling;
@@ -155,7 +155,7 @@ function collectPreText(node: Node, out: { s: string }): void {
   }
 }
 
-// --------------------------------------------------------------------- listas
+// --------------------------------------------------------------------- lists
 
 const looseCache = new WeakMap<Element, boolean>();
 
@@ -188,13 +188,13 @@ function isBlankLi(li: Element): boolean {
 
 interface ListNumbers {
   byItem: Map<Element, number>;
-  /** Valor do contador depois do último item (resultado para um `li` em branco). */
+  /** Counter value after the last item (result for a blank `li`). */
   after: number;
 }
 
 const numberCache = new WeakMap<Element, ListNumbers>();
 
-/** Número de cada `li` da lista, calculado uma vez por lista (evita O(n²) em listas enormes). */
+/** Number of each `li` in the list, computed once per list (avoids O(n²) on huge lists). */
 function listNumber(list: Element, li: Element): number {
   let numbers = numberCache.get(list);
   if (!numbers) {
@@ -227,7 +227,7 @@ function findCheckbox(li: Element): HTMLInputElement | null {
 
 // --------------------------------------------------------------------- br
 
-/** `<br>` sem conteúdo útil depois (dir=next) ou antes (dir=prev) dentro do bloco. */
+/** `<br>` with no useful content after it (dir=next) or before it (dir=prev) within the block. */
 function atBlockEdge(node: Node, dir: "next" | "prev"): boolean {
   let n: Node = node;
   for (;;) {
@@ -250,10 +250,10 @@ function atBlockEdge(node: Node, dir: "next" | "prev"): boolean {
   }
 }
 
-// ------------------------------------------------------------------ registrar
+// ------------------------------------------------------------------ register
 
 export const registerBlockRules: RuleRegistrar = (td: TurndownService) => {
-  // `li` vazio some em vez de virar linha em branco (que tornaria a lista "solta").
+  // An empty `li` disappears instead of becoming a blank line (which would make the list "loose").
   const blankRule = td.rules.blankRule as unknown as { replacement: TurndownService.ReplacementFunction };
   const originalBlank = blankRule.replacement;
   blankRule.replacement = (content, node, options) =>
@@ -278,7 +278,7 @@ export const registerBlockRules: RuleRegistrar = (td: TurndownService) => {
   td.addRule("w2m-pre", {
     filter: "pre",
     replacement: (_content, node) => {
-      // Coluna de números de linha (Pygments `td.linenos`, `.linenodiv`) não é código.
+      // The line number column (Pygments `td.linenos`, `.linenodiv`) is not code.
       if (ancestorIs(node, (el) => classTokens(el).some((t) => /^(linenos|linenodiv)$/i.test(t)))) return "";
       const out = { s: "" };
       collectPreText(node, out);
@@ -291,7 +291,7 @@ export const registerBlockRules: RuleRegistrar = (td: TurndownService) => {
     },
   });
 
-  // ------------------------------------------------------------ listas
+  // ------------------------------------------------------------ lists
 
   td.addRule("w2m-list", {
     filter: ["ul", "ol"],

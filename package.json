@@ -1,6 +1,6 @@
 {
   "name": "@carlosiwakura/web2md-mcp-server",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "mcpName": "io.github.carlosiwakuraa/web2md-mcp-server",
   "description": "MCP server that fetches a URL locally and returns faithful GFM Markdown",
   "keywords": [
@@ -32,7 +32,9 @@
     "dist",
     "!dist/**/*.map",
     "README.md",
+    "README.pt-BR.md",
     "CHANGELOG.md",
+    "CHANGELOG.pt-BR.md",
     "LICENSE"
   ],
   "scripts": {

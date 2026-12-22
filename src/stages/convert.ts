@@ -8,7 +8,7 @@ import { registerTableRules } from "../rules/tables.js";
 import { capWhitespaceRuns } from "../text-util.js";
 import type { ConvertContext } from "../types.js";
 
-/** Aplica `capWhitespaceRuns` a todos os nós de texto (o Turndown é quadrático em corridas enormes de espaço). */
+/** Applies `capWhitespaceRuns` to all text nodes (Turndown is quadratic on huge runs of whitespace). */
 function capTextNodes(root: Node): void {
   const stack: Node[] = [root];
   while (stack.length > 0) {
@@ -27,7 +27,7 @@ function capTextNodes(root: Node): void {
   }
 }
 
-/** Etapa 5: instancia Turndown, registra as regras de rules/* e converte o nó. */
+/** Step 5: instantiates Turndown, registers the rules from rules/* and converts the node. */
 export function convertToMarkdown(root: Element, ctx: ConvertContext): string {
   const td = new TurndownService({
     headingStyle: "atx",
@@ -39,7 +39,7 @@ export function convertToMarkdown(root: Element, ctx: ConvertContext): string {
     hr: "---",
   });
 
-  // Regras registradas depois têm prioridade no Turndown.
+  // Rules registered later take priority in Turndown.
   registerBlockRules(td, ctx);
   registerInlineRules(td, ctx);
   registerTableRules(td, ctx);

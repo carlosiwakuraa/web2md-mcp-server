@@ -1,53 +1,54 @@
 /**
- * Parse de headings do Markdown convertido, compartilhado pelo modo `outline`
- * e pelo parâmetro `section`. Uma única fonte de verdade para slugs e offsets.
+ * Heading parser for the converted Markdown, shared by `outline` mode and by
+ * the `section` parameter. A single source of truth for slugs and offsets.
  *
- * Todos os offsets são índices de string (UTF-16), os mesmos usados por
- * `total_chars` e `start_index`.
+ * All offsets are string indices (UTF-16), the same ones used by
+ * `total_chars` and `start_index`.
  */
 import { errors } from "../errors.js";
 import { escapeHeadingText } from "../rules/inline.js";
 import { escapeTrailingHashes, isJsWhitespace, stripClosingHashes } from "../text-util.js";
+import { OUTLINE_TRUNCATED } from "../markers.js";
 import { nextFenceState, type FenceState } from "./postprocess.js";
 
 export interface HeadingInfo {
-  /** Texto puro do heading (sem marcação inline). */
+  /** Plain heading text (without inline markup). */
   text: string;
   /** 1–6. */
   level: number;
-  /** Âncora estável: slug do texto, único no documento (duplicados ganham -1, -2...). */
+  /** Stable anchor: slug of the text, unique in the document (duplicates get -1, -2...). */
   slug: string;
-  /** Id HTML original (`<a id="...">` emitido antes do heading), se houver. */
+  /** Original HTML id (`<a id="...">` emitted before the heading), if any. */
   id: string | null;
-  /** Início da seção (inclui a linha de âncora `<a id>` que precede o heading). */
+  /** Start of the section (includes the `<a id>` anchor line that precedes the heading). */
   start: number;
-  /** Fim exclusivo: até o próximo heading de nível igual ou menor (ou o fim), sem linhas em branco finais. */
+  /** Exclusive end: up to the next heading of the same or a lower level number (or the end), without trailing blank lines. */
   end: number;
   /** end - start. */
   chars: number;
 }
 
-/** Máximo de headings listados nas mensagens de erro. */
+/** Maximum number of headings listed in error messages. */
 export const MAX_LISTED_HEADINGS = 10;
 
-// ------------------------------------------------------------------- texto
+// -------------------------------------------------------------------- text
 
 const ANCHOR_ONLY_RE = /^\s*(?:<a\s[^>]*><\/a>\s*)+$/;
 const SAME_LINE_ANCHORS_RE = /^((?:<a\s[^>]*><\/a>\s*)+)(#.*)$/;
 const ATX_RE = /^ {0,3}(#{1,6})(?=[ \t]|$)(.*)$/;
 const SETEXT_RE = /^ {0,3}(=+|-+)[ \t]*$/;
-// Linhas que nunca são conteúdo de parágrafo para fins de setext.
+// Lines that are never paragraph content for setext purposes.
 const NON_PARAGRAPH_RE = /^(?: {4,}|\t|\s*>|\s*[-*+](?:[ \t]|$)|\s*\d{1,9}[.)](?:[ \t]|$)|\s*\|)/;
 const THEMATIC_RE = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$/;
 
-// -------------------------------------------------- varreduras lineares
+// ------------------------------------------------------- linear scans
 //
-// `plainText` e a detecção de âncoras rodam sobre texto vindo da página. As
-// regex equivalentes (`<a ...id="x"...></a>`, `![a](b)`, `[a](b)`, `<tag>`,
-// `*x*`...) são quadráticas quando não há fechamento (`<http:` x40000 levava
-// 34 s), então cada regra é uma varredura que guarda em cache a posição do
-// próximo delimitador: se uma busca falha, as seguintes (a partir de um ponto
-// mais adiante) também falham, e o custo total fica linear.
+// `plainText` and the anchor detection run on text that comes from the page. The
+// equivalent regexes (`<a ...id="x"...></a>`, `![a](b)`, `[a](b)`, `<tag>`,
+// `*x*`...) are quadratic when there is no closing delimiter (`<http:` x40000 took
+// 34 s), so each rule is a scan that caches the position of the next
+// delimiter: if one search fails, the following ones (from a point
+// further ahead) fail too, and the total cost stays linear.
 
 interface AnchorMatch {
   start: number;
@@ -58,11 +59,11 @@ interface AnchorMatch {
 const isWordCode = (c: number): boolean =>
   (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
 
-/** Âncoras `<a ... id="X" ...></a>` de `s`, em ordem (mesma semântica da antiga ANCHOR_RE). */
+/** `<a ... id="X" ...></a>` anchors in `s`, in order (same semantics as the old ANCHOR_RE). */
 function findAnchors(s: string): AnchorMatch[] {
   const out: AnchorMatch[] = [];
   let i = 0;
-  let gt = -2; // cache do próximo '>' (-1: não há mais nenhum)
+  let gt = -2; // cache of the next '>' (-1: there are no more)
   for (;;) {
     const lt = s.indexOf("<a", i);
     if (lt === -1) break;
@@ -72,7 +73,7 @@ function findAnchors(s: string): AnchorMatch[] {
     if (gt !== -1 && gt < tagBody) gt = s.indexOf(">", tagBody);
     if (gt === -1) break;
     if (!s.startsWith("</a>", gt + 1)) {
-      i = gt + 1; // candidatos antes do mesmo '>' falham do mesmo jeito
+      i = gt + 1; // candidates before the same '>' fail in the same way
       continue;
     }
     const body = s.slice(tagBody, gt);
@@ -107,7 +108,7 @@ function stripAnchors(s: string): string {
   return out + s.slice(last);
 }
 
-/** `![alt](url)` -> alt (image=true) ou `[texto](url)` -> texto (image=false). */
+/** `![alt](url)` -> alt (image=true) or `[text](url)` -> text (image=false). */
 function stripBracketed(s: string, image: boolean): string {
   let out = "";
   let last = 0;
@@ -164,7 +165,7 @@ function stripAutolinks(s: string): string {
   return last === 0 ? s : out + s.slice(last);
 }
 
-/** Remove tags HTML `<x ...>` / `</x>`. */
+/** Removes HTML tags `<x ...>` / `</x>`. */
 function stripTags(s: string): string {
   let out = "";
   let last = 0;
@@ -189,7 +190,7 @@ function stripTags(s: string): string {
   return last === 0 ? s : out + s.slice(last);
 }
 
-/** Spans de código: abre numa corrida de N crases e fecha na próxima corrida de exatamente N. */
+/** Code spans: open with a run of N backticks and close at the next run of exactly N. */
 function stripCodeSpans(s: string): string {
   if (!s.includes("`")) return s;
   const starts: number[] = [];
@@ -215,7 +216,7 @@ function stripCodeSpans(s: string): string {
   let out = "";
   let last = 0;
   for (let r = 0; r < starts.length; r++) {
-    if (starts[r]! < last) continue; // dentro de um span já consumido
+    if (starts[r]! < last) continue; // inside an already consumed span
     const len = lens[r]!;
     const list = byLen.get(len)!;
     let k = ptr.get(len) ?? 0;
@@ -253,13 +254,13 @@ function stripPairs(s: string): string {
   return last === 0 ? s : out + s.slice(last);
 }
 
-/** `*x*` / `_x_` (com prefixo não-palavra e não-`\`, fecho não seguido de palavra) -> x. */
+/** `*x*` / `_x_` (with a non-word, non-`\` prefix, and a closer not followed by a word character) -> x. */
 function stripEmphasis(s: string): string {
   const n = s.length;
   let out = "";
   let last = 0;
   const cache: Record<string, number> = { "*": -2, _: -2 };
-  /** Fecho válido (primeiro `d` a partir de `from` que não é seguido de caractere de palavra), ou -1. */
+  /** Valid closer (first `d` from `from` onwards that is not followed by a word character), or -1. */
   const closer = (d: string, from: number): number => {
     let j = cache[d]!;
     if (j === -1 || j >= from) return j;
@@ -303,8 +304,8 @@ function unescapeAttr(v: string): string {
 }
 
 /**
- * Remove a marcação inline do Markdown, deixando só o texto visível.
- * Tempo linear no tamanho da entrada (ver as varreduras acima).
+ * Removes inline markup from the Markdown, leaving only the visible text.
+ * Linear time in the size of the input (see the scans above).
  */
 export function plainText(md: string): string {
   let s = md.replace(/[\n\r\u2028\u2029]/g, " ");
@@ -322,7 +323,7 @@ export function plainText(md: string): string {
     .trim();
 }
 
-/** Minúsculas, sem acentos, espaços colapsados. Base da comparação de textos. */
+/** Lowercase, no accents, collapsed whitespace. Basis for text comparison. */
 export function foldText(s: string): string {
   return s
     .normalize("NFD")
@@ -332,14 +333,17 @@ export function foldText(s: string): string {
     .trim();
 }
 
-/** Slug estilo GitHub: minúsculas, sem acentos, só letras/dígitos/hífen/underscore. */
+/** GitHub-style slug: lowercase, no accents, only letters/digits/hyphen/underscore. */
+/** Slug of headings without usable text. Starts with "-", which slugify strips, so no real heading can produce it. */
+export const UNTITLED_SLUG = "-untitled";
+
 export function slugify(text: string): string {
   return foldText(text)
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
     .replace(/\s/g, "-")
     .replace(/-{2,}/g, "-")
     .replace(/^-+/, "")
-    .replace(/-+$/, ""); // (corridas já foram colapsadas acima: não há `-` repetido, então é linear)
+    .replace(/-+$/, ""); // (runs were already collapsed above: there is no repeated `-`, so this is linear)
 }
 
 // ------------------------------------------------------------------- parse
@@ -358,8 +362,8 @@ function anchorIds(line: string): string[] {
 }
 
 /**
- * Lista os headings (ATX e setext) fora de blocos de código cercados, em ordem
- * de aparição, com slugs únicos e o intervalo [start, end) de cada seção.
+ * Lists the headings (ATX and setext) outside fenced code blocks, in order of
+ * appearance, with unique slugs and the [start, end) range of each section.
  */
 export function parseHeadings(md: string): HeadingInfo[] {
   const lines = md.split("\n");
@@ -372,10 +376,10 @@ export function parseHeadings(md: string): HeadingInfo[] {
 
   const raw: RawHeading[] = [];
   let fence: FenceState | null = null;
-  let para: number[] = []; // índices das linhas do parágrafo corrente
+  let para: number[] = []; // line indices of the current paragraph
   let anchor: { line: number; ids: string[] } | null = null;
 
-  /** Início da seção: a linha de âncora imediatamente anterior entra na seção. */
+  /** Start of the section: the immediately preceding anchor line is part of the section. */
   const startOf = (firstLine: number): { start: number; id: string | null } => {
     if (anchor && anchor.line === firstLine - 1) {
       return { start: offsets[firstLine - 1]!, id: anchor.ids[0] ?? null };
@@ -408,7 +412,7 @@ export function parseHeadings(md: string): HeadingInfo[] {
       continue;
     }
 
-    // ATX, opcionalmente com âncoras na mesma linha antes do `#`.
+    // ATX, optionally with anchors on the same line before the `#`.
     const sameLine = SAME_LINE_ANCHORS_RE.exec(line);
     const atx = ATX_RE.exec(sameLine ? sameLine[2]! : line);
     if (atx) {
@@ -426,7 +430,7 @@ export function parseHeadings(md: string): HeadingInfo[] {
 
     const setext = SETEXT_RE.exec(line);
     if (setext && para.length > 0) {
-      // Parágrafo + sublinhado: heading setext (CommonMark: "---" após parágrafo é setext, não hr).
+      // Paragraph + underline: setext heading (CommonMark: "---" after a paragraph is setext, not hr).
       const text = plainText(para.map((n) => lines[n]!.trim()).join(" "));
       const { start, id } = startOf(para[0]!);
       raw.push({ text, level: setext[1]![0] === "=" ? 1 : 2, id, start });
@@ -441,11 +445,12 @@ export function parseHeadings(md: string): HeadingInfo[] {
     para.push(i);
   }
 
-  // Slugs únicos (estilo GitHub: slug, slug-1, slug-2...).
+  // Unique slugs (GitHub style: slug, slug-1, slug-2...). Headings with no usable text get UNTITLED_SLUG, which
+  // slugify can never produce (it strips leading "-"), so they never take the slug of a real heading.
   const used = new Set<string>();
   const counts = new Map<string, number>();
   const headings: HeadingInfo[] = raw.map((h) => {
-    const base = slugify(h.text) || "secao";
+    const base = slugify(h.text) || UNTITLED_SLUG;
     let slug = base;
     let n = counts.get(base) ?? 0;
     while (used.has(slug)) {
@@ -457,7 +462,7 @@ export function parseHeadings(md: string): HeadingInfo[] {
     return { text: h.text, level: h.level, slug, id: h.id, start: h.start, end: 0, chars: 0 };
   });
 
-  // Fim da seção: início do próximo heading de nível <= ao dele (sem brancos finais).
+  // End of the section: start of the next heading with level <= its own (without trailing blanks).
   for (let i = 0; i < headings.length; i++) {
     const h = headings[i]!;
     let limit = md.length;
@@ -467,7 +472,7 @@ export function parseHeadings(md: string): HeadingInfo[] {
         break;
       }
     }
-    let trimmedEnd = limit; // fim da seção sem o whitespace final (varredura de trás para frente: linear)
+    let trimmedEnd = limit; // end of the section without the trailing whitespace (backwards scan: linear)
     while (trimmedEnd > h.start && isJsWhitespace(md.charCodeAt(trimmedEnd - 1))) trimmedEnd--;
     const trimmedLen = trimmedEnd - h.start;
     const hadNewline = limit > trimmedEnd;
@@ -477,50 +482,50 @@ export function parseHeadings(md: string): HeadingInfo[] {
   return headings;
 }
 
-/** Cópia dos headings com os offsets deslocados (ex.: do corpo para o documento com frontmatter). */
+/** Copy of the headings with shifted offsets (e.g. from the body to the document with frontmatter). */
 export function shiftHeadings(headings: HeadingInfo[], delta: number): HeadingInfo[] {
   return headings.map((h) => ({ ...h, start: h.start + delta, end: h.end + delta }));
 }
 
-/** Texto da seção (heading + subseções) dentro de `md`, de onde os headings foram parseados. */
+/** Text of the section (heading + subsections) within `md`, the text the headings were parsed from. */
 export function sliceSection(md: string, heading: HeadingInfo): string {
   return md.slice(heading.start, heading.end);
 }
 
-/** Headings que pertencem à seção `root` (ela mesma e as subseções). */
+/** Headings that belong to the `root` section (itself and its subsections). */
 export function subtree(headings: HeadingInfo[], root: HeadingInfo): HeadingInfo[] {
   return headings.filter((h) => h.start >= root.start && h.end <= root.end);
 }
 
-// -------------------------------------------------------------- resolução
+// ------------------------------------------------------------- resolution
 
 function listHeadings(headings: HeadingInfo[]): string {
   const shown = headings.slice(0, MAX_LISTED_HEADINGS).map((h) => `- ${h.slug} — "${h.text}" (h${h.level})`);
   const rest = headings.length - shown.length;
-  if (rest > 0) shown.push(`... e mais ${rest}`);
+  if (rest > 0) shown.push(`... and ${rest} more`);
   return shown.join("\n");
 }
 
 function notFound(query: string, headings: HeadingInfo[]) {
   if (headings.length === 0) {
-    return errors.sectionNotFound(`Seção "${query}" não encontrada: o documento convertido não tem headings.`);
+    return errors.sectionNotFound(`Section "${query}" not found: the converted document has no headings.`);
   }
   return errors.sectionNotFound(
-    `Seção "${query}" não encontrada. Headings disponíveis (use o slug ou o texto em "section"):\n${listHeadings(headings)}`,
+    `Section "${query}" not found. Available headings (use the slug or the text in "section"):\n${listHeadings(headings)}`,
   );
 }
 
 function ambiguous(query: string, candidates: HeadingInfo[]) {
   return errors.sectionAmbiguous(
-    `A seção "${query}" é ambígua: casa com ${candidates.length} headings. Use o slug exato de um deles em "section":\n${listHeadings(candidates)}`,
+    `Section "${query}" is ambiguous: it matches ${candidates.length} headings. Use the exact slug of one of them in "section":\n${listHeadings(candidates)}`,
   );
 }
 
 /**
- * Localiza a seção pedida em `section`.
- * Ordem: slug/id exato; texto exato (sem acento/caixa); prefixo; contém.
- * Prefixo e contém só valem se unívocos. Lança erro descritivo (português) se
- * não houver correspondência ou se for ambígua.
+ * Finds the section requested in `section`.
+ * Order: exact slug/id; exact text (ignoring accents/case); prefix; contains.
+ * Prefix and contains only count when unambiguous. Throws a descriptive error if
+ * there is no match or if it is ambiguous.
  */
 export function resolveSection(headings: HeadingInfo[], query: string): HeadingInfo {
   const raw = query.trim().replace(/^#{1,6}\s+/, "").replace(/^#(?=\S)/, "");
@@ -528,17 +533,17 @@ export function resolveSection(headings: HeadingInfo[], query: string): HeadingI
   if (!q) throw notFound(query, headings);
   const qSlug = slugify(raw);
 
-  // 1) slug ou id exato.
+  // 1) exact slug or id.
   const byKey =
     headings.find((h) => h.slug === raw || h.id === raw) ?? headings.find((h) => h.slug === raw.toLowerCase());
   if (byKey) return byKey;
 
-  // 2) texto exato.
+  // 2) exact text.
   const exact = headings.filter((h) => foldText(h.text) === q || (qSlug !== "" && h.slug === qSlug));
   if (exact.length === 1) return exact[0]!;
   if (exact.length > 1) throw ambiguous(query, exact);
 
-  // 3) prefixo, 4) contém.
+  // 3) prefix, 4) contains.
   const tests: Array<(h: HeadingInfo) => boolean> = [
     (h) => foldText(h.text).startsWith(q) || (qSlug !== "" && h.slug.startsWith(qSlug)),
     (h) => foldText(h.text).includes(q) || (qSlug !== "" && h.slug.includes(qSlug)),
@@ -552,8 +557,8 @@ export function resolveSection(headings: HeadingInfo[], query: string): HeadingI
 }
 
 /**
- * Casa o fragmento da URL (`#x`) com o id HTML ou o slug de um heading.
- * Estrito (sem prefixo/contém) e silencioso: devolve undefined se não casar.
+ * Matches the URL fragment (`#x`) against the HTML id or the slug of a heading.
+ * Strict (no prefix/contains) and silent: returns undefined if nothing matches.
  */
 export function matchFragment(headings: HeadingInfo[], fragment: string): HeadingInfo | undefined {
   let frag = fragment.replace(/^#/, "");
@@ -561,7 +566,7 @@ export function matchFragment(headings: HeadingInfo[], fragment: string): Headin
   try {
     frag = decodeURIComponent(frag);
   } catch {
-    // percent-encoding malformado: usa o valor cru.
+    // malformed percent-encoding: uses the raw value.
   }
   const lower = frag.toLowerCase();
   const slugged = slugify(frag);
@@ -575,18 +580,18 @@ export function matchFragment(headings: HeadingInfo[], fragment: string): Headin
 
 // ------------------------------------------------------------------ outline
 
-/** Aviso de índice cortado (em português; vai no fim do texto do outline). */
+/** Notice of a truncated outline (goes at the end of the outline text). */
 export function outlineTruncationNotice(shown: number, total: number): string {
-  return `[Índice truncado: exibidos ${shown} de ${total} headings. Use section="<slug>" numa seção pai, ou aumente max_chars, para ver o restante]`;
+  return `${OUTLINE_TRUNCATED.text} showing ${shown} of ${total} headings. Use section="<slug>" on a parent section, or increase max_chars, to see the rest]`;
 }
 
 /**
- * Índice hierárquico em Markdown (lista aninhada pela pilha de níveis).
+ * Hierarchical outline in Markdown (list nested by the level stack).
  *
- * `maxChars` limita o tamanho do texto devolvido (padrão: sem limite). Se o índice completo não couber,
- * mostra só os primeiros N itens que cabem (sempre linhas inteiras, na ordem do documento) e termina com
- * `outlineTruncationNotice`. O resultado nunca passa de `maxChars`: se nem o cabeçalho e o aviso couberem,
- * descarta a introdução, depois o título, e por fim corta o próprio aviso.
+ * `maxChars` limits the size of the returned text (default: no limit). If the full outline does not fit,
+ * it shows only the first N items that fit (always whole lines, in document order) and ends with
+ * `outlineTruncationNotice`. The result never exceeds `maxChars`: if not even the header and the notice fit,
+ * it drops the introduction, then the title, and finally cuts the notice itself.
  */
 export function renderOutline(
   headings: HeadingInfo[],
@@ -597,33 +602,33 @@ export function renderOutline(
   const safeTitle = title ? escapeTrailingHashes(escapeHeadingText(title.replace(/\s+/g, " ").trim())) : "";
   const head = safeTitle ? `# Outline: ${safeTitle}` : "# Outline";
   const intro =
-    `Documento completo: ${totalChars} caracteres. ` +
-    `Offsets são posições de caracteres no documento completo salvo (frontmatter incluído). ` +
-    `Para ler uma seção, chame de novo com section="<slug>".`;
-  if (headings.length === 0) return `${head}\n\n${intro}\n\nNenhum heading encontrado.\n`;
+    `Full document: ${totalChars} characters. ` +
+    `Offsets are character positions in the full saved document (frontmatter included). ` +
+    `To read a section, call again with section="<slug>".`;
+  if (headings.length === 0) return `${head}\n\n${intro}\n\nNo headings found.\n`;
 
   const stack: number[] = [];
   const items = headings.map((h) => {
     while (stack.length > 0 && stack[stack.length - 1]! >= h.level) stack.pop();
     const indent = "  ".repeat(stack.length);
     stack.push(h.level);
-    const label = h.text || "(sem texto)";
-    return `${indent}- ${label} (h${h.level}) — slug: \`${h.slug}\` — offset ${h.start}–${h.end} (${h.chars} caracteres)`;
+    const label = h.text || "(no text)";
+    return `${indent}- ${label} (h${h.level}) — slug: \`${h.slug}\` — offset ${h.start}–${h.end} (${h.chars} characters)`;
   });
   const full = `${head}\n\n${intro}\n\n${items.join("\n")}\n`;
   if (full.length <= maxChars) return full;
 
-  // Não cabe: prefixos do mais completo ao mais enxuto; em cada um, o maior N de itens que cabe junto do aviso.
+  // Does not fit: prefixes from the fullest to the leanest; for each one, the largest N of items that fits with the notice.
   const prefixes = [`${head}\n\n${intro}\n\n`, `${head}\n\n`, ""];
   for (const prefix of prefixes) {
     let best = -1;
-    let itemsLen = 0; // tamanho de items[0..n) unidos por "\n"
+    let itemsLen = 0; // size of items[0..n) joined by "\n"
     for (let n = 0; n < items.length; n++) {
       if (n > 0) itemsLen += items[n - 1]!.length + (n > 1 ? 1 : 0);
       const notice = outlineTruncationNotice(n, items.length);
-      // prefixo + itens + "\n\n" (só se houver itens) + aviso + "\n"
+      // prefix + items + "\n\n" (only if there are items) + notice + "\n"
       const len = prefix.length + (n > 0 ? itemsLen + 2 : 0) + notice.length + 1;
-      if (len > maxChars) break; // o tamanho só cresce com n
+      if (len > maxChars) break; // the size only grows with n
       best = n;
     }
     if (best >= 0) {

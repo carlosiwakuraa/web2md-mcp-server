@@ -133,7 +133,7 @@ describe("collectLinks / renderLinksSection", () => {
       { text: "Wiki", href: "https://en.wikipedia.org/wiki/Foo_(bar)" },
     ]);
     expect(out).toBe(
-      "## Links da página\n\n- [Guia \\[beta\\]](https://ex.com/g)\n- [Wiki](https://en.wikipedia.org/wiki/Foo_(bar))\n",
+      "## Page links\n\n- [Guia \\[beta\\]](https://ex.com/g)\n- [Wiki](https://en.wikipedia.org/wiki/Foo_(bar))\n",
     );
   });
 
@@ -220,7 +220,7 @@ describe("paginate", () => {
     expect(r.total_chars).toBe(doc.length);
     const n = r.next_start_index!;
     expect(r.text.endsWith(
-      `\n\n---\n[Conteúdo truncado: exibidos caracteres 0–${n} de ${doc.length}. Para continuar, chame novamente com start_index=${n}]\n`,
+      `\n\n---\n[Content truncated: showing characters 0–${n} of ${doc.length}. To continue, call again with start_index=${n}]\n`,
     )).toBe(true);
     expect(n).toBeLessThanOrEqual(500);
   });
@@ -291,7 +291,7 @@ describe("paginate", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(Web2mdError);
       expect((e as Web2mdError).code).toBe("INVALID_ARGUMENT");
-      expect((e as Web2mdError).message).toContain("4 caracteres no total");
+      expect((e as Web2mdError).message).toContain("4 characters in total");
     }
     expect(() => paginate("abc\n", 99, 100)).toThrow(Web2mdError);
   });

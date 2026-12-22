@@ -53,7 +53,7 @@ describe("WorkerPool", () => {
     await expect(pool.run({ op: "spin" })).rejects.toMatchObject({
       name: "Web2mdError",
       code: "CONVERSION_TIMEOUT",
-      message: expect.stringContaining("interrompida"),
+      message: expect.stringContaining("interrupted"),
     });
     expect(Date.now() - started).toBeLessThan(3000); // loop síncrono infinito foi de fato cortado
     expect(pool.workerCount).toBe(0);
@@ -64,7 +64,7 @@ describe("WorkerPool", () => {
     const pool = makePool({ resourceLimits: { maxOldGenerationSizeMb: 24 } });
     await expect(pool.run({ op: "oom" })).rejects.toMatchObject({
       code: "CONVERSION_LIMIT",
-      message: expect.stringContaining("limite de memória"),
+      message: expect.stringContaining("memory limit"),
     });
     expect(pool.workerCount).toBe(0);
     expect((await pool.run({ op: "echo", value: "vivo" })).value).toBe("vivo");
@@ -72,7 +72,7 @@ describe("WorkerPool", () => {
 
   it("crash do worker (exit) vira erro genérico e o worker é descartado", async () => {
     const pool = makePool();
-    await expect(pool.run({ op: "crash" })).rejects.toThrow("Falha interna na conversão");
+    await expect(pool.run({ op: "crash" })).rejects.toThrow("Internal conversion failure");
     expect(pool.workerCount).toBe(0);
   });
 
@@ -130,7 +130,7 @@ describe("WorkerPool", () => {
     const b = pool.run({ op: "echo" });
     await expect(pool.run({ op: "echo" })).rejects.toMatchObject({
       code: "CONVERSION_LIMIT",
-      message: expect.stringContaining("Servidor ocupado"),
+      message: expect.stringContaining("Server busy"),
     });
     await Promise.all([a, b]);
   });

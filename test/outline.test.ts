@@ -73,9 +73,18 @@ describe("parseHeadings", () => {
     expect(sliceSection(md, hs[1]!)).toBe("## Real\n\nok\n");
   });
 
+  it("heading sem texto não rouba o slug de um heading real chamado 'Section'", () => {
+    const md = "# Title\n\n## [](#x)\n\nicon body\n\n## Section\n\nreal body\n";
+    const hs = parseHeadings(md);
+    expect(hs.map((h) => h.slug)).toEqual(["title", "-untitled", "section"]);
+    expect(resolveSection(hs, "Section").start).toBe(md.indexOf("## Section"));
+    expect(resolveSection(hs, "section").start).toBe(md.indexOf("## Section"));
+    expect(matchFragment(hs, "#section")?.start).toBe(md.indexOf("## Section"));
+  });
+
   it("duplicados ganham sufixo -1, -2 e slugs vazios viram 'secao'", () => {
     const md = "# T\n\n## Exemplo\n\na\n\n## Exemplo\n\nb\n\n### Exemplo\n\nc\n\n## !!!\n\n## ???\n";
-    expect(parseHeadings(md).map((h) => h.slug)).toEqual(["t", "exemplo", "exemplo-1", "exemplo-2", "secao", "secao-1"]);
+    expect(parseHeadings(md).map((h) => h.slug)).toEqual(["t", "exemplo", "exemplo-1", "exemplo-2", "-untitled", "-untitled-1"]);
   });
 
   it("slug sufixado não colide com heading literal igual", () => {
@@ -159,7 +168,7 @@ describe("resolveSection", () => {
   it("ambíguo: erro em português listando os candidatos", () => {
     const e = errOf(() => resolveSection(hs, "con"));
     expect(e.code).toBe("SECTION_AMBIGUOUS");
-    expect(e.message).toContain('"con" é ambígua');
+    expect(e.message).toContain('"con" is ambiguous');
     expect(e.message).toContain("configuracao");
     expect(e.message).toContain("configuracao-de-rede");
     expect(e.message).not.toContain("- api ");
@@ -169,10 +178,10 @@ describe("resolveSection", () => {
     const many = parseHeadings(Array.from({ length: 14 }, (_, i) => `## Tópico ${i}`).join("\n\n") + "\n");
     const e = errOf(() => resolveSection(many, "nada disso"));
     expect(e.code).toBe("SECTION_NOT_FOUND");
-    expect(e.message).toContain("não encontrada");
+    expect(e.message).toContain("not found");
     expect(e.message.match(/^- topico-/gm)).toHaveLength(10);
-    expect(e.message).toContain("... e mais 4");
-    expect(errOf(() => resolveSection([], "x")).message).toContain("não tem headings");
+    expect(e.message).toContain("... and 4 more");
+    expect(errOf(() => resolveSection([], "x")).message).toContain("has no headings");
   });
 
   it("subtree devolve a seção e as subseções", () => {
@@ -205,19 +214,19 @@ describe("renderOutline", () => {
     const hs = parseHeadings(DOC);
     const out = renderOutline(shiftHeadings(hs, 100), 1000, "Guia");
     expect(out.startsWith("# Outline: Guia\n")).toBe(true);
-    expect(out).toContain("Documento completo: 1000 caracteres");
+    expect(out).toContain("Full document: 1000 characters");
     const lines = out.split("\n");
     const cfg = lines.find((l) => l.includes("`configuracao`"))!;
     const net = lines.find((l) => l.includes("`configuracao-de-rede`"))!;
     expect(cfg).toMatch(/^ {2}- Configuração \(h2\)/);
     expect(net).toMatch(/^ {4}- Configuração de rede \(h3\)/);
     const h = hs.find((x) => x.slug === "configuracao")!;
-    expect(cfg).toContain(`offset ${h.start + 100}–${h.end + 100} (${h.chars} caracteres)`);
+    expect(cfg).toContain(`offset ${h.start + 100}–${h.end + 100} (${h.chars} characters)`);
     expect(lines.find((l) => l.includes("`guia`"))!.startsWith("- Guia (h1)")).toBe(true);
   });
 
   it("documento sem headings", () => {
-    expect(renderOutline([], 10)).toContain("Nenhum heading encontrado.");
+    expect(renderOutline([], 10)).toContain("No headings found.");
   });
 });
 
@@ -251,7 +260,7 @@ describe("runPipeline: outline", () => {
     expect(r.text).toContain("mode: outline");
     expect(r.text).toContain("# Outline: Guia");
     expect(r.text).not.toContain("passo de instalação");
-    expect(r.text).not.toContain("[Conteúdo truncado");
+    expect(r.text).not.toContain("[Content truncated");
     expect(r.next_start_index).toBeNull();
     expect(r.total_chars).toBe(r.document.length);
     expect(r.document_chars).toBe(r.document.length);
@@ -321,7 +330,7 @@ describe("runPipeline: section", () => {
     await expect(run({ section: "us" })).rejects.toMatchObject({ code: "SECTION_AMBIGUOUS" });
     const e = await run({ section: "zzz" }).catch((x) => x as Web2mdError);
     expect(e).toBeInstanceOf(Web2mdError);
-    expect(e.message).toContain("Headings disponíveis");
+    expect(e.message).toContain("Available headings");
     expect(e.message).toContain("uso-avancado");
   });
 
@@ -344,16 +353,16 @@ describe("runPipeline: section", () => {
     const first = await run({ section: "instalacao", max_chars: 400 });
     expect(first.next_start_index).not.toBeNull();
     expect(first.text).toContain("section: Instalação");
-    expect(first.text).toContain(`de ${full.total_chars}. Para continuar`);
+    expect(first.text).toContain(`of ${full.total_chars}. To continue`);
     expect(first.total_chars).toBe(full.total_chars);
 
-    let all = first.text.split("\n\n---\n[Conteúdo truncado")[0]!;
+    let all = first.text.split("\n\n---\n[Content truncated")[0]!;
     let next = first.next_start_index;
     while (next !== null) {
       const r = await run({ section: "instalacao", max_chars: 400, start_index: next });
       expect(r.text.startsWith("---\n")).toBe(false);
       expect(r.text).not.toContain("## Uso");
-      all += r.text.split("\n\n---\n[Conteúdo truncado")[0]!;
+      all += r.text.split("\n\n---\n[Content truncated")[0]!;
       next = r.next_start_index;
     }
     expect(all).toContain("### Requisitos");
@@ -375,9 +384,9 @@ describe("runPipeline: section sobre HTML", () => {
     });
     expect(r.text).toContain("texto beta");
     expect(r.text).not.toContain("texto alfa");
-    expect(r.text).not.toContain("Links da página");
+    expect(r.text).not.toContain("Page links");
     const links = await runPipeline(
-      input({ url: "https://exemplo.com/p", section: "links da pagina", include_links: true }),
+      input({ url: "https://exemplo.com/p", section: "page links", include_links: true }),
       { fetchImpl: htmlFetch },
     );
     expect(links.text).toContain("[link](https://exemplo.com/x)");
@@ -405,7 +414,7 @@ const runBig = (n: number, over: Partial<ToolInput> = {}) =>
   runPipeline(input({ mode: "outline", ...over }), { fetchImpl: fakeFetch(bigDoc(n)) });
 
 const NOTICE_RE =
-  /\[Índice truncado: exibidos (\d+) de (\d+) headings\. Use section="<slug>" numa seção pai, ou aumente max_chars, para ver o restante\]/;
+  /\[Outline truncated: showing (\d+) of (\d+) headings\. Use section="<slug>" on a parent section, or increase max_chars, to see the rest\]/;
 
 describe("renderOutline: limite de tamanho", () => {
   const hs = parseHeadings(DOC);
@@ -414,7 +423,7 @@ describe("renderOutline: limite de tamanho", () => {
     const free = renderOutline(hs, 1000, "Guia");
     expect(renderOutline(hs, 1000, "Guia", free.length)).toBe(free);
     expect(renderOutline(hs, 1000, "Guia", 100_000)).toBe(free);
-    expect(free).not.toContain("Índice truncado");
+    expect(free).not.toContain("Outline truncated");
   });
 
   it("não cabe: mostra os primeiros N itens inteiros, aviso no fim, nunca acima do limite", () => {
@@ -448,7 +457,7 @@ describe("renderOutline: limite de tamanho", () => {
     // Com mais um item a saída passaria do limite.
     const oneMore = lines.slice(0, shown + 1).join("\n");
     const head = free.slice(0, free.indexOf(lines[0]!));
-    const withNext = `${head}${oneMore}\n\n[Índice truncado: exibidos ${shown + 1} de ${lines.length} headings. Use section="<slug>" numa seção pai, ou aumente max_chars, para ver o restante]\n`;
+    const withNext = `${head}${oneMore}\n\n[Outline truncated: showing ${shown + 1} of ${lines.length} headings. Use section="<slug>" on a parent section, or increase max_chars, to see the rest]\n`;
     expect(withNext.length).toBeGreaterThan(max);
   });
 
@@ -462,7 +471,7 @@ describe("renderOutline: limite de tamanho", () => {
 describe("runPipeline: outline com max_chars", () => {
   it("outline pequeno cabe em max_chars: inalterado, sem aviso", async () => {
     const small = await run({ mode: "outline" });
-    expect(small.text).not.toContain("Índice truncado");
+    expect(small.text).not.toContain("Outline truncated");
     const again = await run({ mode: "outline", max_chars: small.text.length });
     expect(again.text).toBe(small.text);
     expect(again.headings_truncated).toBe(false);
@@ -470,7 +479,7 @@ describe("runPipeline: outline com max_chars", () => {
 
   it("outline grande: texto truncado dentro de max_chars, com aviso e contagem correta", async () => {
     const full = await runBig(300, { max_chars: 500_000 });
-    expect(full.text).not.toContain("Índice truncado");
+    expect(full.text).not.toContain("Outline truncated");
     expect(full.text.length).toBeGreaterThan(20_000);
 
     const r = await runBig(300, { max_chars: 4000 });
@@ -487,7 +496,7 @@ describe("runPipeline: outline com max_chars", () => {
     // Itens exibidos = linhas de item no texto; corte em limite de item (todas completas e consecutivas).
     const lines = r.text.split("\n").filter((l) => l.includes("— slug:"));
     expect(lines).toHaveLength(shown);
-    for (const l of lines) expect(l).toMatch(/\(\d+ caracteres\)$/);
+    for (const l of lines) expect(l).toMatch(/\(\d+ characters\)$/);
     expect(lines[0]).toContain("`changelog`");
     expect(lines[shown - 1]).toContain(`\`versao-${shown - 2}\``);
     // Ainda é o documento completo nas contagens.
@@ -506,7 +515,7 @@ describe("runPipeline: outline com max_chars", () => {
     for (const max of [100, 300, 600]) {
       const r = await runBig(300, { max_chars: max });
       expect(r.text.length).toBeLessThanOrEqual(max);
-      expect(r.text).toContain("Índice truncado");
+      expect(r.text).toContain("Outline truncated");
     }
   });
 

@@ -192,23 +192,23 @@ describe("details/summary, sup/sub/kbd/mark", () => {
 
 describe("media", () => {
   it("video com src relativo e title", () => {
-    expect(md('<video src="/v/a.mp4" title="Demo"></video>')).toBe("[Vídeo: Demo](https://example.com/v/a.mp4)");
+    expect(md('<video src="/v/a.mp4" title="Demo"></video>')).toBe("[Video: Demo](https://example.com/v/a.mp4)");
   });
 
   it("video usa o primeiro <source> e ignora texto de fallback como título", () => {
     const out = md('<video controls><source src="a.webm" type="video/webm"><source src="a.mp4">Seu navegador não suporta vídeo.</video>');
-    expect(out).toBe("[Vídeo](https://example.com/docs/a.webm)");
+    expect(out).toBe("[Video](https://example.com/docs/a.webm)");
   });
 
   it("audio com aria-label e data-src", () => {
     expect(md('<audio data-src="https://cdn.x/y.mp3" aria-label="Podcast [ep 1]"></audio>')).toBe(
-      "[Áudio: Podcast \\[ep 1\\]](https://cdn.x/y.mp3)",
+      "[Audio: Podcast \\[ep 1\\]](https://cdn.x/y.mp3)",
     );
   });
 
   it("iframe de YouTube é Vídeo; outro iframe é Iframe", () => {
     expect(md('<iframe src="https://www.youtube.com/embed/abc" title="Tutorial"></iframe>')).toBe(
-      "[Vídeo: Tutorial](https://www.youtube.com/embed/abc)",
+      "[Video: Tutorial](https://www.youtube.com/embed/abc)",
     );
     expect(md('<iframe src="https://maps.example.org/embed?x=(1)"></iframe>')).toBe(
       "[Iframe](https://maps.example.org/embed?x=%281%29)",
@@ -222,10 +222,10 @@ describe("media", () => {
 
   it("título pelo <track> e iframe com data-src", () => {
     expect(md('<video src="v.mp4"><track kind="captions" label="Legendas PT"></video>')).toBe(
-      "[Vídeo: Legendas PT](https://example.com/docs/v.mp4)",
+      "[Video: Legendas PT](https://example.com/docs/v.mp4)",
     );
     expect(md('<iframe data-src="https://player.vimeo.com/video/1" title="V"></iframe>')).toBe(
-      "[Vídeo: V](https://player.vimeo.com/video/1)",
+      "[Video: V](https://player.vimeo.com/video/1)",
     );
   });
 });

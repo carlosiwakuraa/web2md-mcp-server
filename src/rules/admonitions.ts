@@ -3,15 +3,15 @@ import { isJsWhitespace } from "../text-util.js";
 import type { RuleRegistrar } from "../types.js";
 
 /**
- * Avisos/admonitions -> alertas do GitHub:
+ * Notices/admonitions -> GitHub alerts:
  *   > [!NOTE]
- *   > corpo...
+ *   > body...
  *
- * Detecção por classe/role; categoria por classe primeiro, depois pelo título.
+ * Detection by class/role; category by class first, then by title.
  *
- * Implementação: o filtro do Turndown roda ANTES de os filhos serem convertidos, então é
- * ali (uma vez por nó, resultado em cache) que o elemento de título é removido do DOM.
- * Assim o corpo convertido (`content`) já chega sem o título e nada é convertido duas vezes.
+ * Implementation: the Turndown filter runs BEFORE the children are converted, so that is
+ * where (once per node, with a cached result) the title element is removed from the DOM.
+ * This way the converted body (`content`) already arrives without the title and nothing is converted twice.
  */
 
 export type AlertKind = "NOTE" | "TIP" | "IMPORTANT" | "WARNING" | "CAUTION";
@@ -47,7 +47,7 @@ const KIND_BY_WORD: Record<string, AlertKind> = {
   bug: "CAUTION",
 };
 
-/** Palavras de título (normalizadas, sem acento) -> categoria. */
+/** Title words (normalized, without accents) -> category. */
 const KIND_BY_TITLE: Record<string, AlertKind> = {
   note: "NOTE",
   notes: "NOTE",
@@ -83,7 +83,7 @@ const KIND_BY_TITLE: Record<string, AlertKind> = {
   critico: "CAUTION",
 };
 
-/** Palavras ambíguas demais para valer como classe solta: só com prefixo (alert-success...). */
+/** Words too ambiguous to count as a bare class: only with a prefix (alert-success...). */
 const STRONG_ONLY = new Set([
   "primary",
   "secondary",
@@ -103,7 +103,7 @@ const STRONG_ONLY = new Set([
 ]);
 
 const ALLOWED_TAGS = new Set(["aside", "div", "section", "p", "blockquote", "details", "article"]);
-/** Classes sozinhas (sem marcador de admonition) só valem para trechos curtos. */
+/** Bare classes (without an admonition marker) only count for short passages. */
 const BARE_CLASS_MAX_CHARS = 3000;
 const PREFIXES = [
   "theme-admonition",
@@ -124,7 +124,7 @@ const MARKER_TOKENS = new Set(["admonition", "callout", "markdown-alert", "notec
 
 interface Analysis {
   kind: AlertKind;
-  /** Título customizado (já em texto simples), quando não é redundante. */
+  /** Custom title (already plain text), when it is not redundant. */
   title: string | null;
 }
 
@@ -151,7 +151,7 @@ function tokensOf(el: Element): string[] {
     .map((t) => t.replace(/[-_]+/g, "-"));
 }
 
-/** Procura por (prefixo-)*palavra e informa se havia um prefixo de contêiner. */
+/** Looks for (prefix-)*word and reports whether there was a container prefix. */
 function kindFromToken(token: string): { kind: AlertKind; strong: boolean } | null {
   const direct = KIND_BY_WORD[token];
   if (direct && !STRONG_ONLY.has(token)) return { kind: direct, strong: false };
@@ -185,7 +185,7 @@ function hasMeaningfulText(n: Node): boolean {
   return (n.textContent ?? "").trim().length > 0;
 }
 
-/** Tira espaços e `:.-–—!` do fim (linear; a regex `/[...]+$/` equivalente é quadrática). */
+/** Strips whitespace and `:.-–—!` from the end (linear; the equivalent regex `/[...]+$/` is quadratic). */
 function trimTitleEnd(s: string): string {
   let end = s.length;
   while (end > 0 && (isJsWhitespace(s.charCodeAt(end - 1)) || ":.-–—!".includes(s[end - 1]!))) end--;
@@ -202,19 +202,19 @@ function isTitleElement(el: Element): boolean {
   return tokensOf(el).some((t) => /(^|-)(title|heading|header|caption)(-|$)/.test(t) || /^(admonition|callout|notecard)(title|heading|header)/.test(t));
 }
 
-/** Primeiro elemento filho "de verdade" (pula ícones/vazios). */
+/** First "real" child element (skips icons/empty ones). */
 function findClassTitle(el: Element): Element | null {
   for (let n = el.firstChild; n; n = n.nextSibling) {
     if (n.nodeType === 3 && (n.nodeValue ?? "").trim()) return null;
     if (n.nodeType !== 1) continue;
     const c = n as Element;
-    if (!hasMeaningfulText(c)) continue; // ícone/svg/espaçador
+    if (!hasMeaningfulText(c)) continue; // icon/svg/spacer
     return isTitleElement(c) ? c : null;
   }
   return null;
 }
 
-/** `<strong>Note:</strong>` no início (possivelmente dentro do primeiro p/div). */
+/** `<strong>Note:</strong>` at the start (possibly inside the first p/div). */
 function findLeadingStrong(el: Element): Element | null {
   let cur: Element = el;
   for (let depth = 0; depth < 3; depth++) {
@@ -271,7 +271,7 @@ function compute(el: Element): Analysis | null {
       bareKind ??= k.kind;
     }
   }
-  // "alert" sozinho não é aviso (banners): exige um tipo. "admonition_xxx" (CSS modules) é marcador.
+  // "alert" alone is not an admonition (banners): it requires a type. "admonition_xxx" (CSS modules) is a marker.
   if (!marker && tokens.some((t) => /^admonition-[a-z0-9]{4,}$/.test(t) && !/(title|heading|content|icon|body)/.test(t))) marker = true;
 
   if (!marker) {
@@ -281,7 +281,7 @@ function compute(el: Element): Analysis | null {
   classKind ??= bareKind;
   if (tag === "details" && !marker && !bareKind) return null;
 
-  // ---- título
+  // ---- title
   let titleEl: Element | null = null;
   let titleText = "";
   let strongCase = false;
@@ -304,7 +304,7 @@ function compute(el: Element): Analysis | null {
   }
   if (titleEl) titleText = collapse(titleEl.textContent ?? "");
   if (titleText.length > 120) {
-    // longo demais para ser título: deixa no corpo
+    // too long to be a title: leave it in the body
     titleEl = null;
     titleText = "";
   }
@@ -355,7 +355,7 @@ export const registerAdmonitionRules: RuleRegistrar = (td: TurndownService, _ctx
         const t = `**${td.escape(info.title)}**`;
         body = body ? `${t}\n\n${body}` : t;
       }
-      if (!body) return ""; // aviso vazio: descartado
+      if (!body) return ""; // empty admonition: discarded
       return `\n\n> [!${info.kind}]\n${quote(body)}\n\n`;
     },
   });

@@ -1,6 +1,6 @@
 /**
- * Parte CPU-bound da conversão (parse jsdom + Readability + clean + convert + postprocess + parseHeadings).
- * Roda dentro do worker (convert-worker.ts); `convertHtml` também é usado direto (síncrono) pelos testes golden.
+ * CPU-bound part of the conversion (jsdom parse + Readability + clean + convert + postprocess + parseHeadings).
+ * Runs inside the worker (convert-worker.ts); `convertHtml` is also used directly (synchronously) by the golden tests.
  */
 import { cleanDom } from "../stages/clean.js";
 import { convertToMarkdown } from "../stages/convert.js";
@@ -15,15 +15,15 @@ import type { ConvertOutput, ConvertRequest } from "./protocol.js";
 export interface ConvertHtmlOptions {
   mode: Mode;
   includeLinks: boolean;
-  /** Conteúdo = elementos que casam (sem Readability). Ver stages/selectors.ts. */
+  /** Content = matching elements (without Readability). See stages/selectors.ts. */
   includeSelector?: string;
-  /** Elementos removidos antes da limpeza e da extração, em qualquer modo. */
+  /** Elements removed before cleanup and extraction, in any mode. */
   excludeSelectors?: string[];
-  /** Coleta os links (em ConvertedPage.links) sem anexar a seção "## Links da página" (usado pelo crawl). */
+  /** Collects the links (in ConvertedPage.links) without appending the "## Page links" section (used by the crawl). */
   collectLinks?: boolean;
 }
 
-/** Contexto de conversão: resolve URLs relativas contra `baseUrl`; fragmentos (`#x`) ficam como estão. */
+/** Conversion context: resolves relative URLs against `baseUrl`; fragments (`#x`) are left as they are. */
 export function makeConvertContext(baseUrl: string): ConvertContext {
   return {
     baseUrl,
@@ -40,8 +40,8 @@ export function makeConvertContext(baseUrl: string): ConvertContext {
 }
 
 /**
- * HTML -> corpo Markdown (sem frontmatter, sem paginação; com a seção de links
- * se `includeLinks`). Com `limits`, aborta (Web2mdError) se o DOM parseado passar de nós/profundidade.
+ * HTML -> Markdown body (no frontmatter, no pagination; with the links section
+ * if `includeLinks`). With `limits`, aborts (Web2mdError) if the parsed DOM exceeds nodes/depth.
  */
 export function convertHtml(
   html: string,
@@ -53,17 +53,17 @@ export function convertHtml(
   if (limits) assertDomWithinLimits(doc, limits);
   const meta = extractMeta(doc, pageUrl);
   const scriptCount = countScripts(doc);
-  // Validados de novo aqui (dentro do worker), independentemente do schema da tool.
+  // Validated again here (inside the worker), regardless of the tool schema.
   const selectors = normalizeSelectorOptions(opts);
   applyExcludeSelectors(doc, selectors.excludeSelectors);
 
   cleanDom(doc);
   const ctx = makeConvertContext(meta.baseUrl);
-  // "Todos os links da página": coletados do body inteiro, antes de a extração remover nav/footer.
+  // "All links of the page": collected from the whole body, before extraction removes nav/footer.
   const links = opts.includeLinks || opts.collectLinks ? collectLinks(doc.body, ctx.resolveUrl) : [];
   let root: Element;
   if (selectors.includeSelector !== undefined) {
-    // Escolha explícita do usuário: sem Readability, sem remoção de chrome (selectIncluded valida o conteúdo).
+    // Explicit user choice: no Readability, no chrome removal (selectIncluded validates the content).
     root = selectIncluded(doc, selectors.includeSelector);
   } else {
     root = extractMain(doc, opts.mode).root;
@@ -77,7 +77,7 @@ export function convertHtml(
   return { meta, body: postProcess(md), links, source: "html" };
 }
 
-/** Executa uma requisição do pool (no worker). */
+/** Runs one pool request (in the worker). */
 export function runConvertRequest(req: ConvertRequest): ConvertOutput {
   if (req.kind === "markdown") {
     const body = postProcess(req.markdown);

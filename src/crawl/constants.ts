@@ -1,4 +1,4 @@
-/** Crawl (v1.6): nome da tool, limites e padrões. Ficam aqui (e não em constants.ts) para isolar a evolução. */
+/** Crawl (v1.6): tool name, limits and defaults. They live here (and not in constants.ts) to isolate its evolution. */
 export const CRAWL_TOOL_NAME = "web2md_crawl";
 
 export const CRAWL_MAX_PAGES = 100;
@@ -7,25 +7,25 @@ export const CRAWL_MAX_DEPTH = 5;
 export const CRAWL_DEFAULT_MAX_DEPTH = 2;
 export const CRAWL_MAX_EXCLUDE_PATTERNS = 20;
 
-/** Prazo total do crawl (descoberta + conversões). Páginas não concluídas até lá viram falha. */
+/** Total crawl deadline (discovery + conversions). Pages not finished by then become failures. */
 export const CRAWL_DEADLINE_MS = 5 * 60_000;
-/** Requisições simultâneas ao host do crawl (o crawl é sempre de uma única origem). */
+/** Simultaneous requests to the crawl host (the crawl always covers a single origin). */
 export const CRAWL_CONCURRENCY = 2;
-/** Intervalo mínimo entre o INÍCIO de duas requisições ao host (pausa educada). */
+/** Minimum interval between the START of two requests to the host (polite pause). */
 export const CRAWL_DELAY_MS = 200;
-/** Teto aplicado ao Crawl-delay do robots.txt (segundos viram ms; valores maiores são reduzidos a este). */
+/** Cap applied to the robots.txt Crawl-delay (seconds become ms; larger values are reduced to this one). */
 export const CRAWL_MAX_ROBOTS_DELAY_MS = 5_000;
 
-/** Sitemaps: no máximo 5 sitemaps de topo (linhas Sitemap: do robots.txt) e 5 filhos de sitemap index, no total. */
+/** Sitemaps: at most 5 top-level sitemaps (Sitemap: lines of robots.txt) and 5 sitemap index children, in total. */
 export const SITEMAP_MAX_TOP = 5;
 export const SITEMAP_MAX_CHILDREN = 5;
-/** Teto de <loc> lidos somando todos os sitemaps. */
+/** Cap on <loc> read across all sitemaps. */
 export const SITEMAP_MAX_URLS = 5_000;
 
-/** Entradas de `skipped` no resultado (o total vai em skipped_total). */
+/** Entries of `skipped` in the result (the total goes in skipped_total). */
 export const CRAWL_MAX_SKIPPED_LISTED = 200;
-/** Teto de links aproveitados por página no modo "links" (páginas com milhares de links não inflam a fila). */
+/** Cap on links used per page in "links" mode (pages with thousands of links do not inflate the queue). */
 export const CRAWL_MAX_LINKS_PER_PAGE = 2_000;
 
-/** Tokens de user-agent deste servidor procurados nos grupos do robots.txt (sem diferenciar maiúsculas). */
+/** User-agent tokens of this server looked up in the robots.txt groups (case-insensitive). */
 export const ROBOTS_AGENT_TOKENS: readonly string[] = ["web2md-mcp-server", "web2md"];

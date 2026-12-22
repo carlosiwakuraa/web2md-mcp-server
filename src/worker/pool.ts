@@ -1,16 +1,16 @@
 /**
- * Pool de worker_threads para a conversão pesada.
+ * Pool of worker_threads for the heavy conversion.
  *
- * Por que pool reutilizável (e não um worker por tarefa): subir o worker custa o carregamento de
- * jsdom/turndown (centenas de ms); reutilizá-lo deixa a conversão de páginas pequenas rápida. Um worker é
- * DESCARTADO (terminate) após timeout, cancelamento, OOM ou crash, e reciclado a cada `maxTasksPerWorker`
- * tarefas ou depois de `idleMs` ocioso, então estado ruim/memória acumulada não se perpetua.
+ * Why a reusable pool (and not one worker per task): starting the worker costs the loading of
+ * jsdom/turndown (hundreds of ms); reusing it makes converting small pages fast. A worker is
+ * DISCARDED (terminate) after a timeout, cancellation, OOM or crash, and recycled every `maxTasksPerWorker`
+ * tasks or after `idleMs` idle, so bad state/accumulated memory does not persist.
  *
- * Concorrência: um semáforo (src/limiter.ts) com `maxWorkers` vagas e fila limitada; cada vaga ocupa no
- * máximo um worker, então o pool nunca passa de `maxWorkers`.
+ * Concurrency: a semaphore (src/limiter.ts) with `maxWorkers` slots and a bounded queue; each slot occupies at
+ * most one worker, so the pool never exceeds `maxWorkers`.
  *
- * Falhas viram Web2mdError tratável; nada aqui derruba o processo principal (o evento 'error' dos
- * workers sempre tem listener).
+ * Failures become a handleable Web2mdError; nothing here brings down the main process (the 'error' event of the
+ * workers always has a listener).
  */
 import { Worker, type ResourceLimits, type WorkerOptions } from "node:worker_threads";
 import {
@@ -26,7 +26,7 @@ import { createLimiter, LimiterError, type Limiter } from "../limiter.js";
 import { conversionErrors } from "./conversion-errors.js";
 import type { WorkerErrorPayload, WorkerResponse } from "./protocol.js";
 
-/** Intervalo do watchdog de memória (thread principal) enquanto um worker executa uma tarefa. */
+/** Interval of the memory watchdog (main thread) while a worker runs a task. */
 export const HEAP_WATCH_INTERVAL_MS = 200;
 
 type HeapStatsWorker = Worker & { getHeapStatistics?: () => Promise<{ used_heap_size: number; heap_size_limit: number }> };
@@ -34,7 +34,7 @@ type HeapStatsWorker = Worker & { getHeapStatistics?: () => Promise<{ used_heap_
 let warnedHeapLimit = false;
 
 export interface PoolOptions {
-  /** Arquivo do worker (.js no build, .ts em dev/testes). */
+  /** Worker file (.js in the build, .ts in dev/tests). */
   workerUrl: URL;
   maxWorkers: number;
   maxQueue: number;
@@ -50,7 +50,7 @@ interface Slot {
   idleTimer?: ReturnType<typeof setTimeout>;
 }
 
-/** Em dev (.ts) o worker sobe por um bootstrap que registra o tsx; no build (.js) sobe direto. */
+/** In dev (.ts) the worker starts through a bootstrap that registers tsx; in the build (.js) it starts directly. */
 const TS_BOOTSTRAP = new URL("./ts-bootstrap.mjs", import.meta.url);
 
 function workerEntry(workerUrl: URL): Pick<WorkerOptions, "workerData"> & { url: URL } {
@@ -65,8 +65,8 @@ function fromPayload(payload: WorkerErrorPayload): Error {
     case "stack-overflow":
       return conversionErrors.stackOverflow();
     case "internal":
-      console.error("[web2md] erro interno no worker de conversão:", payload.detail);
-      return new Error("Falha interna na conversão");
+      console.error("[web2md] internal error in the conversion worker:", payload.detail);
+      return new Error("Internal conversion failure");
   }
 }
 
@@ -89,7 +89,7 @@ export class WorkerPool<Req, Res> {
     return this.all.size;
   }
 
-  /** Executa `req` num worker. Rejeita com Web2mdError (timeout, limite, cancelamento) ou Error genérico. */
+  /** Runs `req` in a worker. Rejects with Web2mdError (timeout, limit, cancellation) or a generic Error. */
   async run(req: Req, signal?: AbortSignal): Promise<Res> {
     if (signal?.aborted) throw conversionErrors.aborted();
     let release: () => void;
@@ -109,7 +109,7 @@ export class WorkerPool<Req, Res> {
     }
   }
 
-  /** Encerra todos os workers (usado em testes e no desligamento). */
+  /** Terminates all workers (used in tests and on shutdown). */
   async shutdown(): Promise<void> {
     const slots = [...this.all];
     this.idle.length = 0;
@@ -121,14 +121,14 @@ export class WorkerPool<Req, Res> {
     const worker = new Worker(url, {
       resourceLimits: this.opts.resourceLimits,
       workerData,
-      // stdout do worker NUNCA vai ao stdout do processo (pertence ao protocolo MCP): é descartado.
+      // the worker's stdout NEVER goes to the process stdout (which belongs to the MCP protocol): it is discarded.
       stdout: true,
       stderr: false,
     });
     worker.stdout.resume();
     const slot: Slot = { worker, tasks: 0 };
     this.all.add(slot);
-    // Sem listener, um 'error' do worker (ex.: OOM) viraria exceção no processo principal.
+    // Without a listener, an 'error' from the worker (e.g. OOM) would become an exception in the main process.
     worker.on("error", () => {});
     worker.on("exit", () => {
       this.all.delete(slot);
@@ -184,19 +184,19 @@ export class WorkerPool<Req, Res> {
 
       const onMessage = (msg: WorkerResponse<Res>): void => {
         if (msg.ok) finish(() => resolve(msg.result), true);
-        // O worker sobreviveu a um erro "de negócio": segue reutilizável.
+        // The worker survived a "business" error: it is still reusable.
         else finish(() => reject(fromPayload(msg.error)), true);
       };
       const onError = (err: Error & { code?: string }): void => {
         if (err.code === "ERR_WORKER_OUT_OF_MEMORY") finish(() => reject(conversionErrors.memory()), false);
         else {
-          console.error("[web2md] worker de conversão falhou:", err.message);
-          finish(() => reject(new Error("Falha interna na conversão")), false);
+          console.error("[web2md] conversion worker failed:", err.message);
+          finish(() => reject(new Error("Internal conversion failure")), false);
         }
       };
       const onExit = (): void => {
-        console.error("[web2md] worker de conversão encerrou inesperadamente");
-        finish(() => reject(new Error("Falha interna na conversão")), false);
+        console.error("[web2md] conversion worker exited unexpectedly");
+        finish(() => reject(new Error("Internal conversion failure")), false);
       };
       const onAbort = (): void => finish(() => reject(conversionErrors.aborted()), false);
 
@@ -205,10 +205,10 @@ export class WorkerPool<Req, Res> {
         this.opts.taskTimeoutMs,
       );
 
-      // Watchdog de memória na thread principal. `resourceLimits.maxOldGenerationSizeMb` é anulado em silêncio
-      // quando o processo recebe --max-old-space-size (ex.: em NODE_OPTIONS): a flag do V8 vale para o processo
-      // inteiro e o worker herda o teto maior. Aqui o limite é imposto de fora, inclusive com o worker preso num
-      // laço síncrono (getHeapStatistics usa interrupção do V8). Sem a API (Node antigo), fica só o resourceLimits.
+      // Memory watchdog on the main thread. `resourceLimits.maxOldGenerationSizeMb` is silently overridden
+      // when the process receives --max-old-space-size (e.g. in NODE_OPTIONS): the V8 flag applies to the whole
+      // process and the worker inherits the higher cap. Here the limit is enforced from outside, even with the worker
+      // stuck in a synchronous loop (getHeapStatistics uses a V8 interrupt). Without the API (old Node), only resourceLimits remains.
       const limitMb = this.opts.resourceLimits.maxOldGenerationSizeMb;
       const statsWorker = worker as HeapStatsWorker;
       let heapWatch: ReturnType<typeof setInterval> | undefined;
@@ -224,15 +224,15 @@ export class WorkerPool<Req, Res> {
               if (!warnedHeapLimit && stats.heap_size_limit > limitBytes * 2) {
                 warnedHeapLimit = true;
                 console.error(
-                  `[web2md] aviso: o heap do worker de conversão aceita ${Math.round(stats.heap_size_limit / 1048576)} MB ` +
-                    `(limite configurado: ${limitMb} MB), provavelmente por --max-old-space-size em NODE_OPTIONS; ` +
-                    "o limite é imposto pelo watchdog de memória.",
+                  `[web2md] warning: the conversion worker heap accepts ${Math.round(stats.heap_size_limit / 1048576)} MB ` +
+                    `(configured limit: ${limitMb} MB), probably because of --max-old-space-size in NODE_OPTIONS; ` +
+                    "the limit is enforced by the memory watchdog.",
                 );
               }
               if (stats.used_heap_size > limitBytes) finish(() => reject(conversionErrors.memory()), false);
             },
             () => {
-              polling = false; // worker ainda não iniciado ou já encerrado: tenta no próximo tique
+              polling = false; // worker not started yet or already terminated: try on the next tick
             },
           );
         }, HEAP_WATCH_INTERVAL_MS);
@@ -243,13 +243,13 @@ export class WorkerPool<Req, Res> {
       worker.on("error", onError);
       worker.on("exit", onExit);
       signal?.addEventListener("abort", onAbort, { once: true });
-      worker.ref(); // enquanto há tarefa em andamento o processo não pode encerrar
+      worker.ref(); // while a task is in progress the process must not exit
       worker.postMessage(req);
     });
   }
 }
 
-/** Opções padrão do pool de conversão (constantes de src/constants.ts). */
+/** Default options of the conversion pool (constants from src/constants.ts). */
 export function defaultPoolOptions(workerUrl: URL): PoolOptions {
   return {
     workerUrl,

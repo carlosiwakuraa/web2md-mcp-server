@@ -14,7 +14,7 @@ export interface ConversionLimits {
   maxDepth: number;
 }
 
-/** Limites efetivos: padrões das constantes, WEB2MD_MAX_HTML_BYTES (lida a cada chamada) e `overrides` (testes). */
+/** Effective limits: defaults from the constants, WEB2MD_MAX_HTML_BYTES (read on every call) and `overrides` (tests). */
 export function resolveLimits(overrides: Partial<ConversionLimits> = {}): ConversionLimits {
   const raw = effectiveEnv(process.env[MAX_HTML_BYTES_ENV]);
   const parsed = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : NaN;
@@ -26,8 +26,8 @@ export function resolveLimits(overrides: Partial<ConversionLimits> = {}): Conver
   };
 }
 
-// Elementos que não abrem nível de aninhamento (void) ou que o parser fecha sozinho: não contam na
-// profundidade da pré-checagem (evita falso positivo em HTML sem </p>, </li>, </td>...).
+// Elements that do not open a nesting level (void) or that the parser closes by itself: they do not count towards
+// the depth of the pre-check (avoids false positives in HTML without </p>, </li>, </td>...).
 const NO_DEPTH = new Set([
   "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
   "param", "keygen", "basefont", "bgsound", "frame",
@@ -35,19 +35,19 @@ const NO_DEPTH = new Set([
   "option", "optgroup", "rt", "rp", "html", "head", "body",
 ]);
 
-// Conteúdo "texto cru": o que está dentro não é marcação (só FORA de <svg>/<math>; ver prescanHtml).
+// "Raw text" content: what is inside is not markup (only OUTSIDE <svg>/<math>; see prescanHtml).
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noembed", "noframes", "plaintext"]);
 
-// Raízes de conteúdo estrangeiro: dentro delas <title>, <style> e <script> são parseados como marcação comum.
+// Foreign content roots: inside them <title>, <style> and <script> are parsed as ordinary markup.
 const FOREIGN_ROOTS = new Set(["svg", "math"]);
 
-// Tag de abertura com cara de elemento dentro de um trecho pulado como texto cru.
+// Opening tag that looks like an element inside a stretch skipped as raw text.
 const RAW_TAG_LIKE = /<[a-zA-Z]/g;
 
 /**
- * Fator de folga para as "tags" encontradas dentro de texto cru (ex.: HTML em strings de <script>): contam no
- * limite de elementos com peso reduzido para não rejeitar páginas legítimas, mas impedem que um trecho que o
- * pré-scan julgou ser texto cru (e que o parser trata como marcação) esconda um volume ilimitado de elementos.
+ * Slack factor for the "tags" found inside raw text (e.g. HTML in <script> strings): they count towards the
+ * element limit with reduced weight so as not to reject legitimate pages, but they prevent a stretch that the
+ * pre-scan judged to be raw text (and that the parser treats as markup) from hiding an unlimited volume of elements.
  */
 const RAW_TAG_WEIGHT = 0.5;
 
@@ -62,13 +62,13 @@ function countRawTags(html: string, from: number, to: number): number {
 }
 
 /**
- * Pré-checagem BARATA (um scan linear por regex, sem parse): rejeita HTML com elementos demais ou
- * aninhamento absurdo antes de entregá-lo ao jsdom. A profundidade aqui é aproximada, então o corte só
- * vale acima de maxDepth x PRESCAN_DEPTH_FACTOR; o corte exato é feito depois do parse (assertDomWithinLimits).
+ * CHEAP pre-check (a linear regex scan, no parse): rejects HTML with too many elements or
+ * absurd nesting before handing it to jsdom. The depth here is approximate, so the cutoff only
+ * applies above maxDepth x PRESCAN_DEPTH_FACTOR; the exact cutoff is done after the parse (assertDomWithinLimits).
  *
- * Erra sempre para o lado de contar A MAIS: dentro de <svg>/<math> nada é pulado como texto cru (lá <title>,
- * <style> e <script> contêm marcação de verdade), um elemento de texto cru sem fechamento não encerra o scan e
- * as tags dentro de trechos pulados ainda contam (com peso reduzido) no limite de elementos.
+ * It always errs on the side of OVERCOUNTING: inside <svg>/<math> nothing is skipped as raw text (there <title>,
+ * <style> and <script> contain real markup), a raw text element without a closing tag does not end the scan and
+ * the tags inside skipped stretches still count (with reduced weight) towards the element limit.
  */
 export function prescanHtml(html: string, limits: Pick<ConversionLimits, "maxNodes" | "maxDepth">): void {
   const depthCap = limits.maxDepth * PRESCAN_DEPTH_FACTOR;
@@ -82,7 +82,7 @@ export function prescanHtml(html: string, limits: Pick<ConversionLimits, "maxNod
   while ((m = re.exec(html)) !== null) {
     if (m[1] === "!--") {
       const end = html.indexOf("-->", m.index + 4);
-      if (end === -1) break; // o resto é comentário também para o parser
+      if (end === -1) break; // the rest is a comment for the parser too
       re.lastIndex = end + 3;
       continue;
     }
@@ -100,18 +100,18 @@ export function prescanHtml(html: string, limits: Pick<ConversionLimits, "maxNod
       const close = new RegExp(`</${name}[\\s/>]`, "ig");
       close.lastIndex = re.lastIndex;
       const c = close.exec(html);
-      // Sem fechamento: continua escaneando normalmente (conta a mais, nunca a menos).
+      // No closing tag: keep scanning normally (overcounts, never undercounts).
       if (!c) continue;
       rawTags += countRawTags(html, re.lastIndex, c.index);
       if (tooMany()) throw conversionErrors.tooManyNodes(limits.maxNodes);
-      re.lastIndex = c.index; // o fechamento é processado normalmente
+      re.lastIndex = c.index; // the closing tag is processed normally
       continue;
     }
     if (!NO_DEPTH.has(name) && ++depth > depthCap) throw conversionErrors.tooDeep(limits.maxDepth);
   }
 }
 
-/** Checagem do tamanho (barata) + pré-scan. Roda na thread principal, antes de enfileirar a conversão. */
+/** Size check (cheap) + pre-scan. Runs on the main thread, before enqueueing the conversion. */
 export function assertHtmlWithinLimits(html: string, limits: ConversionLimits): void {
   const bytes = Buffer.byteLength(html, "utf8");
   if (bytes > limits.maxHtmlBytes) {
@@ -120,7 +120,7 @@ export function assertHtmlWithinLimits(html: string, limits: ConversionLimits): 
   prescanHtml(html, limits);
 }
 
-/** Checagem exata pós-parse: contagem de elementos e profundidade, por travessia iterativa (sem recursão). */
+/** Exact post-parse check: element count and depth, by iterative traversal (no recursion). */
 export function assertDomWithinLimits(doc: Document, limits: Pick<ConversionLimits, "maxNodes" | "maxDepth">): void {
   const root = doc.documentElement;
   if (!root) return;

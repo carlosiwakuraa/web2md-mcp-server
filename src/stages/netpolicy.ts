@@ -6,28 +6,28 @@ import { effectiveEnv } from "../env.js";
 import { Web2mdError } from "../errors.js";
 
 /**
- * Política de rede (opt-in) contra SSRF: bloqueio de destinos privados, allowlist e blocklist de hosts.
- * Tudo é desligado por padrão para não quebrar o uso em intranets.
+ * Network policy (opt-in) against SSRF: blocking of private destinations, host allowlist and blocklist.
+ * Everything is off by default so as not to break use on intranets.
  */
 
-// ---------------------------------------------------------------- variáveis de ambiente
+// ---------------------------------------------------------------- environment variables
 
 export const BLOCK_PRIVATE_ENV = "WEB2MD_BLOCK_PRIVATE_NETWORKS";
 export const ALLOWED_HOSTS_ENV = "WEB2MD_ALLOWED_HOSTS";
 export const BLOCKED_HOSTS_ENV = "WEB2MD_BLOCKED_HOSTS";
 export const ALLOW_DOWNGRADE_ENV = "WEB2MD_ALLOW_HTTPS_DOWNGRADE";
 
-/** Mensagem única para bloqueio e para destino inalcançável com a política ativa: não revela o motivo. */
-export const BLOCKED_MESSAGE = "Destino bloqueado pela política de rede do servidor ou inacessível";
+/** Single message for a block and for an unreachable destination with the policy active: does not reveal the reason. */
+export const BLOCKED_MESSAGE = "Destination blocked by the server's network policy or unreachable";
 
-/** Código interno do erro de bloqueio (viaja na cadeia de `cause` do fetch). */
+/** Internal code of the blocking error (travels in fetch's `cause` chain). */
 export const BLOCKED_CODE = "W2M_BLOCKED";
 
 export function blockedError(): Web2mdError {
   return new Web2mdError("NETWORK_ERROR", BLOCKED_MESSAGE);
 }
 
-// ---------------------------------------------------------------- endereços IP
+// ---------------------------------------------------------------- IP addresses
 
 function parseIPv4(s: string): number | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
@@ -35,7 +35,7 @@ function parseIPv4(s: string): number | null {
   let out = 0;
   for (let i = 1; i <= 4; i++) {
     const part = m[i] as string;
-    if (part.length > 1 && part.startsWith("0")) return null; // ambíguo (octal): recusa
+    if (part.length > 1 && part.startsWith("0")) return null; // ambiguous (octal): refuse
     const n = Number(part);
     if (n > 255) return null;
     out = out * 256 + n;
@@ -74,7 +74,7 @@ function parseIPv6(input: string): number[] | null {
   return out;
 }
 
-/** [base, comprimento do prefixo] de faixas IPv4 não globais (privadas, loopback, link-local, CGNAT, multicast, reservadas). */
+/** [base, prefix length] of non-global IPv4 ranges (private, loopback, link-local, CGNAT, multicast, reserved). */
 const V4_NON_PUBLIC: ReadonlyArray<readonly [string, number]> = [
   ["0.0.0.0", 8],
   ["10.0.0.0", 8],
@@ -105,34 +105,34 @@ function isNonPublicV4(addr: number): boolean {
 function isNonPublicV6(g: number[]): boolean {
   const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = g;
   const v4 = (hi: number, lo: number) => ((hi << 16) | lo) >>> 0;
-  // ::/96 (inclui :: e ::1) e IPv4-compatível: reservado.
+  // ::/96 (includes :: and ::1) and IPv4-compatible: reserved.
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true;
-  // ::ffff:a.b.c.d (IPv4-mapeado): vale a regra do IPv4 embutido.
+  // ::ffff:a.b.c.d (IPv4-mapped): the embedded IPv4's rule applies.
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) return isNonPublicV4(v4(g6, g7));
-  // ::ffff:0:a.b.c.d (IPv4-traduzido, SIIT, RFC 2765/6052): vale a regra do IPv4 embutido.
+  // ::ffff:0:a.b.c.d (IPv4-translated, SIIT, RFC 2765/6052): the embedded IPv4's rule applies.
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) return isNonPublicV4(v4(g6, g7));
-  // 64:ff9b::/96 (NAT64): IPv4 embutido; 64:ff9b:1::/48 é de uso local.
+  // 64:ff9b::/96 (NAT64): embedded IPv4; 64:ff9b:1::/48 is for local use.
   if (g0 === 0x64 && g1 === 0xff9b) {
     if (g2 === 1) return true;
     if (g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return isNonPublicV4(v4(g6, g7));
   }
-  // 2002::/16 (6to4): IPv4 nos bits 16–47.
+  // 2002::/16 (6to4): IPv4 in bits 16–47.
   if (g0 === 0x2002) return isNonPublicV4(v4(g1, g2));
-  // 2001::/23 (blocos de propósito especial do IANA: Teredo, ORCHID, benchmarking etc.) e 2001:db8::/32 (documentação).
+  // 2001::/23 (IANA special-purpose blocks: Teredo, ORCHID, benchmarking etc.) and 2001:db8::/32 (documentation).
   if (g0 === 0x2001 && (g1 < 0x0200 || g1 === 0x0db8)) return true;
-  // 3fff::/20 (documentação, RFC 9637) e 5f00::/16 (SRv6 SIDs, RFC 9602): não roteáveis na internet pública.
+  // 3fff::/20 (documentation, RFC 9637) and 5f00::/16 (SRv6 SIDs, RFC 9602): not routable on the public internet.
   if (g0 === 0x3fff && g1 < 0x1000) return true;
   if (g0 === 0x5f00) return true;
-  // 100::/64 (descarte).
+  // 100::/64 (discard).
   if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
   if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 (ULA)
   if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 (link-local)
-  if ((g0 & 0xffc0) === 0xfec0) return true; // fec0::/10 (site-local, obsoleto)
+  if ((g0 & 0xffc0) === 0xfec0) return true; // fec0::/10 (site-local, obsolete)
   if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 (multicast)
   return false;
 }
 
-/** true se o IP (v4 ou v6, em texto) não é um endereço público roteável. Texto que não é IP conta como privado (falha fechada). */
+/** true if the IP (v4 or v6, as text) is not a routable public address. Text that is not an IP counts as private (fails closed). */
 export function isPrivateAddress(ip: string): boolean {
   const text = ip.trim().replace(/^\[|\]$/g, "");
   const v4 = parseIPv4(text);
@@ -142,22 +142,22 @@ export function isPrivateAddress(ip: string): boolean {
   return true;
 }
 
-// ---------------------------------------------------------------- política
+// ---------------------------------------------------------------- policy
 
 export type Resolver = (hostname: string) => Promise<Array<{ address: string; family: number }>>;
 
 export interface NetworkPolicy {
-  /** Bloqueia destinos privados (por nome, por IP literal e pelo IP resolvido na conexão). */
+  /** Blocks private destinations (by name, by literal IP and by the IP resolved at connection time). */
   blockPrivate: boolean;
-  /** Se não vazia, só estes hosts (e subdomínios) são permitidos. */
+  /** If not empty, only these hosts (and subdomains) are allowed. */
   allowedHosts: string[];
   blockedHosts: string[];
   allowHttpsDowngrade: boolean;
-  /** Alguma restrição de destino ativa: as mensagens de falha de rede passam a ser genéricas. */
+  /** Some destination restriction is active: network failure messages become generic. */
   restricted: boolean;
-  /** Resolve nomes na conexão (injetável em testes). */
+  /** Resolves names at connection time (injectable in tests). */
   resolver: Resolver;
-  /** Decide se um IP RESOLVIDO é privado (injetável em testes; IPs literais usam sempre isPrivateAddress). */
+  /** Decides whether a RESOLVED IP is private (injectable in tests; literal IPs always use isPrivateAddress). */
   isPrivateResolved: (ip: string) => boolean;
 }
 
@@ -177,9 +177,9 @@ function truthy(value: string | undefined): boolean {
 }
 
 /**
- * Forma canônica de um nome de host para comparação com listas: minúsculas, sem colchetes, sem os pontos finais
- * (todos: "localhost.." vale "localhost") e com IDN em punycode, como o parser de URL faz ("bücher.de" vira
- * "xn--bcher-kva.de"). Devolve null para nome inválido ou com rótulo vazio (ex.: "a..b"), que deve ser recusado.
+ * Canonical form of a host name for comparison with lists: lowercase, without brackets, without trailing dots
+ * (all of them: "localhost.." equals "localhost") and with IDN in punycode, as the URL parser does ("bücher.de" becomes
+ * "xn--bcher-kva.de"). Returns null for an invalid name or one with an empty label (e.g. "a..b"), which must be refused.
  */
 export function canonicalHost(raw: string): string | null {
   const s = raw.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
@@ -189,7 +189,7 @@ export function canonicalHost(raw: string): string | null {
   return ascii === "" ? null : ascii;
 }
 
-/** Lista separada por vírgula/espaço: aceita `exemplo.com`, `.exemplo.com`, `*.exemplo.com`, `https://exemplo.com/x` e `exemplo.com:8080` (porta ignorada). */
+/** Comma/space-separated list: accepts `example.com`, `.example.com`, `*.example.com`, `https://example.com/x` and `example.com:8080` (port ignored). */
 export function parseHostList(raw: string | undefined): string[] {
   const value = effectiveEnv(raw);
   if (!value) return [];
@@ -239,13 +239,13 @@ function isLocalName(host: string): boolean {
 }
 
 /**
- * Valida o destino pelo que está na própria URL (nome e IP literal). Chamada em CADA salto de redirect.
- * A resolução de DNS é validada à parte, na conexão (ver getGuardedLookup).
+ * Validates the destination by what is in the URL itself (name and literal IP). Called on EVERY redirect hop.
+ * DNS resolution is validated separately, at connection time (see getGuardedLookup).
  */
 export function checkDestination(url: URL, policy: NetworkPolicy): void {
   if (!policy.restricted) return;
   const host = canonicalHost(url.hostname);
-  // Nome com rótulo vazio ("localhost..", "a..b") não tem forma canônica: recusado (evita driblar as listas via proxy).
+  // A name with an empty label ("localhost..", "a..b") has no canonical form: refused (prevents dodging the lists via a proxy).
   if (host === null) throw blockedError();
   if (policy.allowedHosts.length > 0 && !matchesHostList(host, policy.allowedHosts)) throw blockedError();
   if (policy.blockedHosts.length > 0 && matchesHostList(host, policy.blockedHosts)) throw blockedError();
@@ -255,7 +255,7 @@ export function checkDestination(url: URL, policy: NetworkPolicy): void {
   }
 }
 
-// ---------------------------------------------------------------- lookup protegido (DNS rebinding)
+// ---------------------------------------------------------------- guarded lookup (DNS rebinding)
 
 type LookupCallback = (err: NodeJS.ErrnoException | null, address?: string | dns.LookupAddress[], family?: number) => void;
 export type GuardedLookup = (hostname: string, options: dns.LookupOptions, callback: LookupCallback) => void;
@@ -264,7 +264,7 @@ const lookupCache = new WeakMap<Resolver, WeakMap<(ip: string) => boolean, Guard
 const lookupIds = new WeakMap<GuardedLookup, number>();
 let nextLookupId = 1;
 
-/** Identificador estável de um lookup (para chaves de cache). */
+/** Stable identifier of a lookup (for cache keys). */
 export function lookupId(lookup: GuardedLookup): number {
   let id = lookupIds.get(lookup);
   if (id === undefined) {
@@ -275,8 +275,8 @@ export function lookupId(lookup: GuardedLookup): number {
 }
 
 /**
- * Lookup para o `connect` do undici: resolve o nome, recusa a conexão se QUALQUER endereço devolvido for
- * privado e devolve só os endereços já validados, que são os usados pela conexão (sem segunda resolução).
+ * Lookup for undici's `connect`: resolves the name, refuses the connection if ANY returned address is
+ * private and returns only the already validated addresses, which are the ones the connection uses (no second resolution).
  */
 export function getGuardedLookup(policy: NetworkPolicy): GuardedLookup {
   const { resolver, isPrivateResolved } = policy;
@@ -292,17 +292,17 @@ export function getGuardedLookup(policy: NetworkPolicy): GuardedLookup {
     resolver(hostname).then(
       (addresses) => {
         if (addresses.length === 0) {
-          callback(Object.assign(new Error("sem endereços"), { code: "ENOTFOUND" }) as NodeJS.ErrnoException);
+          callback(Object.assign(new Error("no addresses"), { code: "ENOTFOUND" }) as NodeJS.ErrnoException);
           return;
         }
         if (addresses.some((a) => isPrivateResolved(a.address))) {
-          callback(Object.assign(new Error("destino bloqueado"), { code: BLOCKED_CODE }) as NodeJS.ErrnoException);
+          callback(Object.assign(new Error("destination blocked"), { code: BLOCKED_CODE }) as NodeJS.ErrnoException);
           return;
         }
         const wanted = options?.family === 4 || options?.family === 6 ? options.family : 0;
         const usable = wanted ? addresses.filter((a) => a.family === wanted) : addresses;
         if (usable.length === 0) {
-          callback(Object.assign(new Error("sem endereços"), { code: "ENOTFOUND" }) as NodeJS.ErrnoException);
+          callback(Object.assign(new Error("no addresses"), { code: "ENOTFOUND" }) as NodeJS.ErrnoException);
           return;
         }
         if (options?.all) callback(null, usable.map((a) => ({ address: a.address, family: a.family })));
@@ -317,7 +317,7 @@ export function getGuardedLookup(policy: NetworkPolicy): GuardedLookup {
 
 const guardedAgents = new Map<GuardedLookup, Agent>();
 
-/** Agent direto (sem proxy) cujo connect usa o lookup protegido. */
+/** Direct Agent (no proxy) whose connect uses the guarded lookup. */
 export function getGuardedAgent(lookup: GuardedLookup): Dispatcher {
   let agent = guardedAgents.get(lookup);
   if (!agent) {
@@ -327,7 +327,7 @@ export function getGuardedAgent(lookup: GuardedLookup): Dispatcher {
   return agent;
 }
 
-/** Fecha os agents protegidos em cache (usado em testes). */
+/** Closes the cached guarded agents (used in tests). */
 export async function closeGuardedAgents(): Promise<void> {
   const all = [...guardedAgents.values()];
   guardedAgents.clear();
