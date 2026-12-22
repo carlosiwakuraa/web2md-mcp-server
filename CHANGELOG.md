@@ -2,7 +2,7 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.pt-BR.md).
 
-## Não lançado
+## v1.6.1
 
 - **Servidor em inglês:** descrições das tools, schemas, mensagens de erro, avisos, plano de subagentes e configurações da extensão agora são em inglês. Os pedidos continuam podendo ser feitos em português (ou em qualquer idioma), e o conteúdo das páginas não é traduzido.
 - **O que muda para quem lê a saída por script:** o texto das mensagens e dos marcadores mudou (ex.: `[Content truncated: ...]`), a seção de links passa a ser `## Page links`, os rótulos de mídia são `Video`/`Audio` e o `agent_name` do lote é `web2md-batch-N`. Nomes de tools, parâmetros e campos do `structuredContent` são os mesmos.

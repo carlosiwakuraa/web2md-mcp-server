@@ -32,21 +32,21 @@ Requires Node 20.18.1 or later (the .mcpb bundle uses the Node built into Claude
 Recommended, with a **pinned version**:
 
 ```bash
-claude mcp add web2md -- npx -y @carlosiwakura/web2md-mcp-server@1.6.0
+claude mcp add web2md -- npx -y @carlosiwakura/web2md-mcp-server@1.6.1
 ```
 
-Pinning the version gives you reproducibility (every start runs the same code) and keeps updates under your control. Replace `1.6.0` with the version you want in order to update. Without a version (`npx -y @carlosiwakura/web2md-mcp-server`), every start runs the latest published version, with transitive dependencies resolved on the spot; this is the alternative if you prefer to follow updates automatically.
+Pinning the version gives you reproducibility (every start runs the same code) and keeps updates under your control. Replace `1.6.1` with the version you want in order to update. Without a version (`npx -y @carlosiwakura/web2md-mcp-server`), every start runs the latest published version, with transitive dependencies resolved on the spot; this is the alternative if you prefer to follow updates automatically.
 
 ### Claude Desktop and VS Code with npx
 
-Without the bundle, add the server to the configuration. Use the same pinned version (replace `1.6.0` with the version you want). In Claude Desktop, in `claude_desktop_config.json`:
+Without the bundle, add the server to the configuration. Use the same pinned version (replace `1.6.1` with the version you want). In Claude Desktop, in `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "web2md": {
       "command": "npx",
-      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.6.0"]
+      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.6.1"]
     }
   }
 }
@@ -60,7 +60,7 @@ In VS Code, in `.vscode/mcp.json` (the root key is `servers`):
     "web2md": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.6.0"]
+      "args": ["-y", "@carlosiwakura/web2md-mcp-server@1.6.1"]
     }
   }
 }
@@ -71,7 +71,7 @@ In VS Code, in `.vscode/mcp.json` (the root key is `servers`):
 - **npm package.** Check the published integrity hash and the registry signatures (packages published by the release workflow carry provenance):
 
   ```bash
-  npm view @carlosiwakura/web2md-mcp-server@1.6.0 dist.integrity
+  npm view @carlosiwakura/web2md-mcp-server@1.6.1 dist.integrity
   npm audit signatures   # in a project that has the package installed
   ```
 

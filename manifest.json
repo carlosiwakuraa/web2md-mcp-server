@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "web2md-mcp-server",
   "display_name": "web2md",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Converts URLs to GFM Markdown faithful to the original structure, locally, with YAML frontmatter.",
   "long_description": "MCP server that fetches the page from your machine and returns GFM Markdown (tables, code blocks, admonitions, math). Every conversion is saved to disk; batch conversion of up to 20 URLs per call is also available.",
   "author": {
