@@ -65,6 +65,8 @@ export interface FetchOptions {
   cache?: CacheOptions;
   /** prefer_markdown: tenta antes as variantes `.md` da URL (só aceitas como Markdown/text/plain). */
   preferMarkdown?: boolean;
+  /** Pede só HTML (Accept sem text/markdown) e não tenta URLs alternativas: usado com seletores CSS. */
+  htmlOnly?: boolean;
 }
 
 export type FetchResult = (

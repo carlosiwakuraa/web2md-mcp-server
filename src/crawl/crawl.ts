@@ -74,6 +74,10 @@ interface PageTask {
   seed: boolean;
 }
 
+/** A cada quantas URLs filtradas o crawl cede a vez ao event loop (stdio e outras tools seguem respondendo). */
+const YIELD_EVERY = 5;
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   if (ms <= 0 || signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -317,7 +321,13 @@ async function crawl(input: CrawlInput, deps: CrawlDeps): Promise<CallToolResult
       const eligible: string[] = [];
       const skips: Array<[string, SkipReason]> = [];
       const unique = new Set<string>();
+      let checked = 0;
       for (const raw of found ?? []) {
+        // Filtrar milhares de URLs (globs, robots) é CPU na thread principal: cede a vez periodicamente.
+        if (++checked % YIELD_EVERY === 0) {
+          await yieldToEventLoop();
+          if (expired) return;
+        }
         const url = normalizeCrawlUrl(raw, root);
         if (!url || unique.has(url.href) || hasNonHtmlExtension(url.pathname)) continue;
         unique.add(url.href);
@@ -356,7 +366,12 @@ async function crawl(input: CrawlInput, deps: CrawlDeps): Promise<CallToolResult
       const linkLists = await processLevel(level);
       if (expired || depth >= input.max_depth) break;
       const next: PageTask[] = [];
+      let checked = 0;
       for (const href of linkLists.flat()) {
+        if (++checked % YIELD_EVERY === 0) {
+          await yieldToEventLoop();
+          if (expired) return;
+        }
         const url = normalizeCrawlUrl(href);
         if (!url || seen.has(url.href)) continue;
         seen.add(url.href);

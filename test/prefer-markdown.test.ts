@@ -111,6 +111,21 @@ describe("fetchPage com preferMarkdown", () => {
     expect(r.urls()).toHaveLength(2);
   });
 
+  it("variante text/plain sem sinal de Markdown (\"Not Found\" com 200) cai para a original", async () => {
+    for (const body of ["Not Found", "OK", "erro: recurso inexistente"]) {
+      const r = recorder((u) => (u.endsWith(".md") ? res(body, "text/plain") : html()));
+      const out = await fetchPage("https://ex.com/docs/x", { fetchImpl: r.fetchImpl, preferMarkdown: true });
+      expect(out.kind).toBe("html");
+      expect(r.urls()).toEqual(["https://ex.com/docs/x.md", "https://ex.com/docs/x"]);
+    }
+  });
+
+  it("text/markdown é aceito mesmo sem sinal de Markdown (o servidor declarou o tipo)", async () => {
+    const r = recorder((u) => (u.endsWith(".md") ? res("só texto", "text/markdown") : html()));
+    const out = await fetchPage("https://ex.com/docs/x", { fetchImpl: r.fetchImpl, preferMarkdown: true });
+    expect(out.kind).toBe("native-markdown");
+  });
+
   it("variante sem content-type é recusada", async () => {
     // Corpo binário: o Response não inventa content-type (com string ele assume text/plain).
     const r = recorder((u) => (u.endsWith(".md") ? new Response(new TextEncoder().encode(MD)) : html()));

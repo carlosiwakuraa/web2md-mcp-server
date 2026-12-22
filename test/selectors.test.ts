@@ -298,6 +298,30 @@ describe("worker e pipeline", { timeout: 30_000 }, () => {
     expect(section.text).not.toContain("Segunda caixa");
   });
 
+  it("servidor que negocia Markdown: com seletores, pede só HTML e aplica os seletores", async () => {
+    const accepts: string[] = [];
+    const negotiating = (async (_u: string | URL, init?: RequestInit) => {
+      const accept = String((init?.headers as Record<string, string>)?.Accept ?? "");
+      accepts.push(accept);
+      return accept.includes("text/markdown")
+        ? new Response("# Doc\n\ntexto\n", { headers: { "content-type": "text/markdown" } })
+        : new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }) as typeof fetch;
+    const page = await runPipeline(
+      input({ exclude_selectors: [".box + .box"], prefer_markdown: true }),
+      { fetchImpl: negotiating },
+      { pool },
+    );
+    expect(page.source).toBe("html");
+    expect(page.text).toContain("Primeira caixa");
+    expect(page.text).not.toContain("Segunda caixa");
+    expect(accepts).toHaveLength(1);
+    expect(accepts[0]).not.toContain("text/markdown");
+    // Sem seletores, o mesmo servidor continua entregando Markdown nativo.
+    const plain = await runPipeline(input({}), { fetchImpl: negotiating }, { pool });
+    expect(plain.source).toBe("native-markdown");
+  });
+
   it("Markdown nativo com seletores: erro claro", async () => {
     const err = await runPipeline(
       input({ exclude_selectors: [".x"] }),

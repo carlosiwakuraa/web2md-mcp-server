@@ -16,7 +16,7 @@ import { lstat, open, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import type { McpServer, ReadResourceResult, Resource } from "@modelcontextprotocol/server";
-import { MAX_SAVED_DOC_BYTES } from "./constants.js";
+import { DEFAULT_MAX_CHARS, MAX_SAVED_DOC_BYTES, TOOL_NAME } from "./constants.js";
 import { defaultOutputDir, resolveOutputDir } from "./output.js";
 import { SAVED_FILE_NOTICE, sanitizeInline } from "./untrusted.js";
 
@@ -25,6 +25,11 @@ export const SAVED_RESOURCE_TEMPLATE = `${SAVED_RESOURCE_SCHEME}{name}`;
 export const SAVED_RESOURCE_MIME = "text/markdown";
 /** Teto de itens em `resources/list` (os mais recentes). */
 export const MAX_LISTED_RESOURCES = 200;
+/**
+ * Teto de caracteres do texto devolvido por `resources/read` (o mesmo padrão de max_chars da tool): um
+ * resource não é paginado, então um documento longo não pode entrar inteiro no contexto do modelo.
+ */
+export const MAX_RESOURCE_CHARS = DEFAULT_MAX_CHARS;
 /** Bytes lidos do início de cada arquivo para extrair o frontmatter na listagem. */
 const FRONTMATTER_PROBE_BYTES = 16 * 1024;
 
@@ -275,8 +280,28 @@ export async function readSavedResource(
     throw notFound();
   }
   return {
-    contents: [{ uri: savedResourceUri(name), mimeType: SAVED_RESOURCE_MIME, text: withUntrustedNotice(res.text) }],
+    contents: [
+      { uri: savedResourceUri(name), mimeType: SAVED_RESOURCE_MIME, text: capResourceText(withUntrustedNotice(res.text)) },
+    ],
   };
+}
+
+/**
+ * Corta o texto em MAX_RESOURCE_CHARS (numa quebra de linha, fechando um bloco de código aberto) e termina com
+ * um aviso que manda ler o restante pela tool, que pagina e reaproveita o cache local.
+ */
+export function capResourceText(text: string, max: number = MAX_RESOURCE_CHARS): string {
+  if (text.length <= max) return text;
+  let cut = text.lastIndexOf("\n", max);
+  if (cut < max / 2) cut = max;
+  let head = text.slice(0, cut);
+  const fences = head.match(/^ {0,3}(?:```|~~~)/gm)?.length ?? 0;
+  if (fences % 2 === 1) head += "\n```";
+  const url = parseSavedFrontmatter(text).url;
+  const how = url
+    ? `chame ${TOOL_NAME} com url=${JSON.stringify(url)} e start_index=${cut} (ou mode="outline" e depois section)`
+    : `use ${TOOL_NAME} com start_index=${cut} (ou mode="outline" e depois section)`;
+  return `${head}\n\n<!-- web2md: resource truncado em ${cut.toLocaleString("pt-BR")} de ${text.length.toLocaleString("pt-BR")} caracteres. Para o restante, ${how}. -->\n`;
 }
 
 /** Registra o template `web2md://saved/{name}` (lista, leitura e autocompletar) no servidor. */

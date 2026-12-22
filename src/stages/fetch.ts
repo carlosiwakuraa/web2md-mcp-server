@@ -433,12 +433,17 @@ interface FetchContext {
   validators?: Validators;
   /** Só Markdown e text/plain (que não pareça HTML); HTML vira content-type não suportado. */
   textOnly: boolean;
+  /** Pede só HTML (seletores CSS precisam do DOM): Accept sem text/markdown. */
+  htmlOnly: boolean;
   /** Só em fetchTextResource: aceita APENAS estes tipos de texto (nunca HTML/Markdown) e devolve o texto cru. */
   textResource?: TextResourceSpec;
 }
 
 /** Resultado de fetchOnce com ctx.textResource: o texto cru. */
 type TextFetch = { kind: "text" } & TextResource;
+
+/** Accept com seletores CSS: só HTML, para um servidor que negocia Markdown mandar a página com DOM. */
+const HTML_ONLY_ACCEPT = "text/html, application/xhtml+xml;q=0.9";
 
 /** Accept das buscas que só aceitam texto (variante .md, llms.txt). */
 const TEXT_ONLY_ACCEPT = "text/markdown, text/plain;q=0.9";
@@ -503,7 +508,7 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
       checkDestination(current, ctx.policy);
       proxy = selectProxy(current, ctx.proxyEnv);
       const headers: Record<string, string> = {
-        Accept: ctx.textResource?.accept ?? (ctx.textOnly ? TEXT_ONLY_ACCEPT : ACCEPT_HEADER),
+        Accept: ctx.textResource?.accept ?? (ctx.textOnly ? TEXT_ONLY_ACCEPT : ctx.htmlOnly ? HTML_ONLY_ACCEPT : ACCEPT_HEADER),
         "User-Agent": USER_AGENT,
       };
       const v = ctx.validators;
@@ -696,7 +701,7 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
 
   // A política de rede vale antes de qualquer uso do cache: um host bloqueado depois do fetch não é servido.
   checkDestination(url, policy);
-  const key = cacheKey(url, opts.textOnly ? "text" : opts.preferMarkdown ? "prefer-md" : "");
+  const key = cacheKey(url, opts.textOnly ? "text" : opts.htmlOnly ? "html" : opts.preferMarkdown ? "prefer-md" : "");
   const entry = await readCacheEntry(cache.dir, key, maxBytes);
   if (entry && cache.mode === "use" && isFresh(entry.meta, cache.ttlMs, now())) {
     let finalUrl: URL | null = null;
@@ -705,7 +710,12 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
     } catch {
       // entrada inválida: segue para a rede.
     }
-    if (finalUrl) {
+    // A política de downgrade vale de novo a cada uso: uma entrada que chegou a http:// a partir de https://
+    // (permitida quando foi gravada) não é servida depois que WEB2MD_ALLOW_HTTPS_DOWNGRADE é desligado; a
+    // busca segue para a rede, que recusa o redirect com a mensagem de sempre.
+    const downgraded =
+      finalUrl !== null && url.protocol === "https:" && finalUrl.protocol === "http:" && !policy.allowHttpsDowngrade;
+    if (finalUrl && !downgraded) {
       await assertCachedDestinationAllowed([url, finalUrl], policy, proxyEnv);
       const m = entry.meta;
       const decoded = decodeRaw(m.final_url, m.content_type, entry.body, m.text_only === true, m.requested_url);
@@ -791,7 +801,31 @@ function buildContext(
     random: opts.random ?? Math.random,
     validators,
     textOnly: opts.textOnly === true,
+    htmlOnly: opts.htmlOnly === true && opts.textOnly !== true,
   };
+}
+
+function isMarkdownType(contentType: string | null): boolean {
+  const { type } = parseContentType(contentType);
+  return type === "text/markdown" || type === "text/x-markdown";
+}
+
+/** Bytes do início do corpo examinados por looksLikeMarkdown. */
+const MARKDOWN_PROBE_BYTES = 64 * 1024;
+
+/**
+ * Sinal mínimo de Markdown num corpo text/plain (variante .md): heading ATX, item de lista, bloco de código
+ * cercado, link/imagem inline ou tabela GFM. Texto curto sem nada disso (ex.: "Not Found") não conta.
+ */
+export function looksLikeMarkdown(body: Buffer): boolean {
+  const text = body.subarray(0, MARKDOWN_PROBE_BYTES).toString("utf8");
+  return (
+    /^ {0,3}#{1,6}[ \t]+\S/m.test(text) ||
+    /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/m.test(text) ||
+    /^ {0,3}(?:`{3,}|~{3,})/m.test(text) ||
+    /!?\[[^\]\n]{1,500}\]\([^)\s]{1,2000}\)/.test(text) ||
+    /^ {0,3}\|?[ \t]*:?-{3,}:?[ \t]*\|/m.test(text)
+  );
 }
 
 /** Sem ctx.textResource, fetchOnce nunca devolve texto cru; isto só estreita o tipo. */
@@ -813,12 +847,18 @@ async function fetchNetwork(
   const ctx = buildContext(opts, proxyEnv, policy, now, maxBytes, validators);
   const { totalMs } = ctx;
 
-  const alternatives = opts.textOnly ? [] : findAlternatives(url, opts.preferMarkdown === true);
+  // Só-texto (llms.txt) e só-HTML (seletores) não tentam URLs alternativas: elas trariam Markdown.
+  const alternatives = opts.textOnly || opts.htmlOnly ? [] : findAlternatives(url, opts.preferMarkdown === true);
   if (alternatives.length === 0) return asRaw(await fetchWithRetry(url, ctx), url);
   // As alternativas dividem o orçamento da chamada; só uma falha definitiva cai para a próxima.
   for (const alt of alternatives) {
     try {
       const result = asRaw(await fetchWithRetry(alt.url, { ...ctx, textOnly: alt.textOnly }), alt.url);
+      // text/plain só vale como variante .md se o corpo parecer Markdown: um "Not Found" ou outro texto
+      // qualquer servido com 200 não pode substituir a página pedida.
+      if (alt.textOnly && !result.notModified && !isMarkdownType(result.contentType) && !looksLikeMarkdown(result.body)) {
+        continue;
+      }
       const requested = new URL(url.href);
       requested.hash = "";
       return { ...result, requestedUrl: requested.href };

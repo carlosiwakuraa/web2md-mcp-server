@@ -13,7 +13,10 @@ interface Rule {
   allow: boolean;
   /** Tamanho do padrão original (prioridade). */
   length: number;
-  re: RegExp;
+  /** Partes literais entre os `*` (percent-encoding normalizado). */
+  segments: string[];
+  /** Padrão terminado em `$`: a última parte precisa casar no fim. */
+  anchored: boolean;
 }
 
 export interface RobotsRules {
@@ -34,17 +37,37 @@ export const DISALLOW_ALL: RobotsRules = {
   crawlDelaySec: null,
 };
 
-/** Padrão do robots.txt -> RegExp ancorada no início; `*` = qualquer sequência, `$` final = fim. */
-function compilePattern(pattern: string): RegExp {
+/**
+ * Padrão do robots.txt -> partes literais entre os `*` (`$` final = fim). O casamento é feito por
+ * `matchRule`, em tempo linear: nada de RegExp, porque o padrão vem de um site não confiável e `.*`
+ * repetido tem backtracking catastrófico (ReDoS) na thread principal.
+ */
+function compilePattern(pattern: string): { segments: string[]; anchored: boolean } {
   const anchored = pattern.endsWith("$");
   const body = anchored ? pattern.slice(0, -1) : pattern;
-  // Colapsa `**` (evita backtracking desnecessário) e escapa o resto.
-  const source = body
-    .replace(/\*+/g, "*")
-    .split("*")
-    .map((part) => normalizeEncoding(part).replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${source}${anchored ? "$" : ""}`);
+  return { segments: body.split(/\*+/).map(normalizeEncoding), anchored };
+}
+
+/**
+ * O alvo casa com a regra? A primeira parte precisa ser prefixo; as do meio são procuradas da esquerda para
+ * a direita (a escolha mais à esquerda é sempre segura com `*`); com `$`, a última precisa terminar no fim.
+ * Custo O(alvo x partes) com indexOf, sem retrocesso.
+ */
+export function matchRule(rule: { segments: string[]; anchored: boolean }, target: string): boolean {
+  const { segments, anchored } = rule;
+  const first = segments[0]!;
+  if (!target.startsWith(first)) return false;
+  if (segments.length === 1) return !anchored || target.length === first.length;
+  let pos = first.length;
+  const lastIndex = segments.length - 1;
+  for (let i = 1; i < lastIndex; i++) {
+    const at = target.indexOf(segments[i]!, pos);
+    if (at === -1) return false;
+    pos = at + segments[i]!.length;
+  }
+  const last = segments[lastIndex]!;
+  if (!anchored) return target.indexOf(last, pos) !== -1;
+  return target.length - last.length >= pos && target.endsWith(last);
 }
 
 /** Normaliza percent-encoding para comparar padrão e URL do mesmo jeito (hex em maiúsculas). */
@@ -89,7 +112,7 @@ export function parseRobots(text: string, agentTokens: readonly string[] = ROBOT
     if (!current) continue; // regra antes de qualquer User-agent: ignorada
     if (key === "allow" || key === "disallow") {
       if (!value) continue; // "Disallow:" vazio = sem restrição
-      current.rules.push({ allow: key === "allow", length: value.length, re: compilePattern(value) });
+      current.rules.push({ allow: key === "allow", length: value.length, ...compilePattern(value) });
     } else if (key === "crawl-delay") {
       const n = Number(value);
       if (Number.isFinite(n) && n >= 0) current.crawlDelaySec = n;
@@ -110,7 +133,7 @@ export function parseRobots(text: string, agentTokens: readonly string[] = ROBOT
       const target = normalizeEncoding(url.pathname + url.search);
       let best: Rule | null = null;
       for (const rule of rules) {
-        if (!rule.re.test(target)) continue;
+        if (!matchRule(rule, target)) continue;
         if (!best || rule.length > best.length || (rule.length === best.length && rule.allow && !best.allow)) {
           best = rule;
         }

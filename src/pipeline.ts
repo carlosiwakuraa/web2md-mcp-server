@@ -156,10 +156,15 @@ async function runPipelineUnlimited(
   fetchOpts: FetchOptions | undefined,
   runOpts: RunOptions,
 ): Promise<PipelineResult> {
-  const fetched = await fetchPage(
-    input.url,
-    withCacheOptions(input.prefer_markdown ? { ...fetchOpts, preferMarkdown: true } : fetchOpts, input.cache),
-  );
+  // Seletores CSS precisam do DOM: pede só HTML (um servidor que negocia Markdown manda a página em HTML) e
+  // ignora prefer_markdown, que traria Markdown sem DOM.
+  const hasSelectors = input.include_selector !== undefined || (input.exclude_selectors?.length ?? 0) > 0;
+  const variantOpts: FetchOptions = hasSelectors
+    ? { ...fetchOpts, htmlOnly: true }
+    : input.prefer_markdown
+      ? { ...fetchOpts, preferMarkdown: true }
+      : { ...fetchOpts };
+  const fetched = await fetchPage(input.url, withCacheOptions(variantOpts, input.cache));
   if (runOpts.signal?.aborted) throw conversionErrors.aborted();
 
   // Seção: `section` é estrito (erro se não casar); o fragmento da URL é leniente (ignorado se não casar,
@@ -179,7 +184,7 @@ async function runPipelineUnlimited(
     // Seletores operam sobre o DOM do HTML: não há DOM numa resposta em Markdown nativo.
     if (input.include_selector !== undefined || (input.exclude_selectors?.length ?? 0) > 0) {
       throw errors.invalidArgument(
-        "include_selector/exclude_selectors só se aplicam a páginas HTML, e esta URL respondeu com Markdown nativo. Chame de novo sem os seletores (o Markdown nativo já vem sem menu e rodapé) e use section para recortar.",
+        "include_selector/exclude_selectors só se aplicam a páginas HTML, e esta URL respondeu com Markdown nativo mesmo com o pedido só de HTML. Chame de novo sem os seletores (o Markdown nativo já vem sem menu e rodapé) e use section para recortar.",
       );
     }
     const out = await postProcessInWorker(fetched.markdown, wantHeadings, runOpts);

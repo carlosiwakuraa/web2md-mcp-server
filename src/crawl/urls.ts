@@ -84,29 +84,43 @@ function tokenizeGlob(pattern: string): GlobToken[] {
   return tokens;
 }
 
-/** Casamento de glob por programação dinâmica, O(padrão x texto): sem backtracking exponencial de RegExp. */
+/**
+ * Casamento de glob por programação dinâmica, O(padrão x texto): sem backtracking exponencial de RegExp.
+ * Usa dois Uint8Array reaproveitados e para assim que nenhum prefixo do texto casa mais.
+ */
 function globMatch(tokens: GlobToken[], text: string): boolean {
-  // prev[j] = os tokens já vistos casam com text[0..j).
-  let prev: boolean[] = new Array<boolean>(text.length + 1).fill(false);
-  prev[0] = true;
+  const n = text.length;
+  // prev[j] = 1 se os tokens já vistos casam com text[0..j).
+  let prev = new Uint8Array(n + 1);
+  let next = new Uint8Array(n + 1);
+  prev[0] = 1;
   for (const token of tokens) {
-    const next: boolean[] = new Array<boolean>(text.length + 1).fill(false);
+    next.fill(0);
+    let any = 0;
     if (token.t === "star" || token.t === "globstar") {
       next[0] = prev[0]!;
-      for (let j = 1; j <= text.length; j++) {
-        const crosses = token.t === "star" && text[j - 1] === "/";
-        next[j] = prev[j]! || (!crosses && next[j - 1]!);
+      any = next[0]!;
+      const star = token.t === "star";
+      for (let j = 1; j <= n; j++) {
+        const v = prev[j]! || (next[j - 1]! && !(star && text.charCodeAt(j - 1) === 47 /* / */)) ? 1 : 0;
+        next[j] = v;
+        any |= v;
       }
     } else {
-      for (let j = 1; j <= text.length; j++) {
+      const code = token.t === "lit" ? token.c.charCodeAt(0) : -1;
+      for (let j = 1; j <= n; j++) {
         if (!prev[j - 1]) continue;
-        const ch = text[j - 1]!;
-        next[j] = token.t === "one" ? ch !== "/" : ch === token.c;
+        const ch = text.charCodeAt(j - 1);
+        const v = token.t === "one" ? (ch !== 47 ? 1 : 0) : ch === code ? 1 : 0;
+        next[j] = v;
+        any |= v;
       }
     }
-    prev = next;
+    // Nenhum prefixo do texto casa mais: os próximos tokens também não casam (corte do custo no caso comum).
+    if (!any) return false;
+    [prev, next] = [next, prev];
   }
-  return prev[text.length]!;
+  return prev[n] === 1;
 }
 
 /** Destinos dos links de um documento Markdown (`[x](url)`, `<https://...>`), resolvidos contra `base`. */

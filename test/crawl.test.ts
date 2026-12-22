@@ -124,6 +124,21 @@ describe("robots.txt", () => {
   });
 });
 
+describe("robots.txt sem ReDoS", () => {
+  it("padrão com muitos * contra URL longa termina rápido e casa corretamente", () => {
+    const evil = "/" + "*a".repeat(30) + "*!";
+    const rules = parseRobots(`User-agent: *\nDisallow: ${evil}\nDisallow: /x*y$\nAllow: /p*q`);
+    const long = new URL(`${ORIGIN}/${"a".repeat(2000)}`);
+    const t0 = Date.now();
+    expect(rules.isAllowed(long)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(rules.isAllowed(new URL(`${ORIGIN}/${"a".repeat(40)}!`))).toBe(false);
+    expect(rules.isAllowed(new URL(`${ORIGIN}/x123y`))).toBe(false);
+    expect(rules.isAllowed(new URL(`${ORIGIN}/x123yz`))).toBe(true);
+    expect(rules.isAllowed(new URL(`${ORIGIN}/p1q2`))).toBe(true);
+  });
+});
+
 describe("sitemap XML", () => {
   it("lê urlset e sitemapindex, com CDATA, entidades predefinidas e sem <image:loc>", () => {
     const set = parseSitemap(

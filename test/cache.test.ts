@@ -252,6 +252,23 @@ describe("cache de respostas: política de rede antes do hit", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("entrada que chegou a http:// a partir de https:// não é servida depois que o downgrade é desligado", async () => {
+    const { calls, fetchImpl } = sequence([
+      () => new Response(null, { status: 301, headers: { location: "http://exemplo.com/p" } }),
+      ok(html("via http")),
+    ]);
+    const allow = { WEB2MD_ALLOW_HTTPS_DOWNGRADE: "1" } as NodeJS.ProcessEnv;
+    const first = await get("https://exemplo.com/p", fetchImpl, {}, { env: allow });
+    expect(first.finalUrl).toBe("http://exemplo.com/p");
+    expect(calls).toHaveLength(2);
+    // Com o downgrade ainda permitido, o hit vale.
+    expect((await get("https://exemplo.com/p", fetchImpl, {}, { env: allow })).cache).toBe("hit");
+    // Sem a variável, o cache não serve: vai à rede e o redirect é recusado.
+    const redirectAgain = sequence([() => new Response(null, { status: 301, headers: { location: "http://exemplo.com/p" } })]);
+    await expect(get("https://exemplo.com/p", redirectAgain.fetchImpl)).rejects.toThrow(/https:\/\/ para http:\/\//);
+    expect(redirectAgain.calls).toHaveLength(1);
+  });
+
   it("a URL final guardada também passa pela política", async () => {
     const { calls, fetchImpl } = sequence([
       () => new Response(null, { status: 302, headers: { location: "https://cdn.exemplo.net/x" } }),

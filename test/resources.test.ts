@@ -279,6 +279,34 @@ describe("readSavedResource", () => {
     writeFileSync(file, "");
     truncateSync(file, MAX_SAVED_DOC_BYTES);
     const res = await readSavedResource(`web2md://saved/${name}`, name, envFor(dir));
-    expect((res.contents[0] as { text: string }).text.length).toBeGreaterThanOrEqual(MAX_SAVED_DOC_BYTES);
+    // O arquivo no teto de bytes é lido (não dá "muito grande"), mas o texto devolvido respeita o teto de caracteres.
+    const text = (res.contents[0] as { text: string }).text;
+    expect(text).toContain("resource truncado");
+    expect(text.length).toBeLessThan(MAX_SAVED_DOC_BYTES);
+  });
+});
+
+describe("teto do resources/read", () => {
+  it("documento curto vem inteiro; longo é cortado numa quebra de linha com aviso de como continuar", async () => {
+    const { capResourceText, MAX_RESOURCE_CHARS } = await import("../src/resources.js");
+    const short = "---\nurl: https://ex.com/a\n---\n\n# A\n\ntexto\n";
+    expect(capResourceText(short)).toBe(short);
+
+    const line = "linha de conteúdo da página\n";
+    const long = `---\nurl: "https://ex.com/doc"\n---\n\n# Doc\n\n${line.repeat(5000)}`;
+    const out = capResourceText(long);
+    expect(out.length).toBeLessThan(MAX_RESOURCE_CHARS + 500);
+    expect(out).toContain("resource truncado");
+    expect(out).toContain('url="https://ex.com/doc"');
+    const cut = Number(/start_index=(\d+)/.exec(out)![1]);
+    expect(long[cut]).toBe("\n");
+    expect(out.startsWith(long.slice(0, cut))).toBe(true);
+  });
+
+  it("fecha um bloco de código que ficaria aberto no corte", async () => {
+    const { capResourceText } = await import("../src/resources.js");
+    const text = `# T\n\n\`\`\`js\n${"const x = 1;\n".repeat(200)}`;
+    const out = capResourceText(text, 500);
+    expect(out).toMatch(/\n```\n\n<!-- web2md: resource truncado/);
   });
 });
