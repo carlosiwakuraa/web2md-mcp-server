@@ -12,7 +12,8 @@ export type ErrorCode =
   | "SECTION_AMBIGUOUS"
   | "CONVERSION_TIMEOUT"
   | "CONVERSION_LIMIT"
-  | "CONVERSION_ABORTED";
+  | "CONVERSION_ABORTED"
+  | "LLMS_TXT_NOT_FOUND";
 
 /** Erro com mensagem já pronta para o Claude (seção 6 da spec). */
 export class Web2mdError extends Error {

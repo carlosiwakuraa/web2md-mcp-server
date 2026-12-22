@@ -9,8 +9,13 @@ export type ConvertRequest =
       pageUrl: string;
       mode: Mode;
       includeLinks: boolean;
+      /** Coleta os links sem anexá-los ao corpo (crawl). */
+      collectLinks?: boolean;
       /** Também lista os headings do corpo (parseHeadings), para outline/section/fragmento. */
       wantHeadings: boolean;
+      /** Seletores CSS (stages/selectors.ts); revalidados no worker. */
+      includeSelector?: string;
+      excludeSelectors?: string[];
       limits: { maxNodes: number; maxDepth: number };
     }
   | { kind: "markdown"; markdown: string; wantHeadings: boolean };

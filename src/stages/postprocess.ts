@@ -271,6 +271,7 @@ const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{
 export function renderDocument(fm: Frontmatter, body: string): string {
   const fields: Array<[string, string | undefined]> = [
     ["url", fm.url],
+    ["requested_url", fm.requested_url],
     ["canonical", fm.canonical],
     ["title", fm.title],
     ["description", fm.description],

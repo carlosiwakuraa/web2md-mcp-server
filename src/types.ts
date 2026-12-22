@@ -23,6 +23,35 @@ export interface ToolInput {
   section?: string;
   /** Fragmento da URL (`#x`) usado como seção quando `section` não vem (leniente: ignorado se não casar). */
   fragment?: string;
+  /** Uso do cache local de respostas (padrão "use"). */
+  cache?: CacheMode;
+  /** Busca dentro da página: devolve só os trechos mais relevantes (ver stages/search.ts). */
+  query?: string;
+  /** Máximo de trechos devolvidos com `query` (padrão 3). */
+  max_results?: number;
+  /** Seletor CSS cujo(s) elemento(s) viram o conteúdo, sem Readability (ver stages/selectors.ts). */
+  include_selector?: string;
+  /** Seletores CSS removidos do documento antes da limpeza e da extração. */
+  exclude_selectors?: string[];
+  /** Tenta antes a variante `.md` da URL (Markdown nativo publicado pelo site). Padrão false. */
+  prefer_markdown?: boolean;
+}
+
+/** Política do cache local por chamada: "use" (padrão), "refresh" (sempre revalida) ou "bypass" (nem lê nem grava). */
+export type CacheMode = "use" | "refresh" | "bypass";
+
+/** Como a resposta foi obtida: do cache sem rede, revalidada (304), baixada, ou sem cache. */
+export type CacheStatus = "hit" | "revalidated" | "miss" | "bypass";
+
+/** Configuração resolvida do cache de respostas (ver stages/cache.ts). */
+export interface CacheOptions {
+  mode: CacheMode;
+  /** Pasta das entradas (`<pasta de saída>/.cache`). */
+  dir: string;
+  /** Tempo de vida de uma entrada sem revalidar, em ms. 0 desliga o cache. */
+  ttlMs: number;
+  /** Teto do tamanho total da pasta, em bytes. */
+  maxBytes: number;
 }
 
 // ---------------------------------------------------------------- etapas 1-2
@@ -32,21 +61,37 @@ export interface FetchOptions {
   timeoutMs?: number;
   /** Injetável para testes. Padrão: globalThis.fetch. */
   fetchImpl?: typeof fetch;
+  /** Cache local de respostas; ausente = sem cache. */
+  cache?: CacheOptions;
+  /** prefer_markdown: tenta antes as variantes `.md` da URL (só aceitas como Markdown/text/plain). */
+  preferMarkdown?: boolean;
+  /** Pede só HTML (Accept sem text/markdown) e não tenta URLs alternativas: usado com seletores CSS. */
+  htmlOnly?: boolean;
 }
 
-export type FetchResult =
+export type FetchResult = (
   | {
       kind: "native-markdown";
       /** URL final, depois de redirects. */
       finalUrl: string;
       markdown: string;
+      /** Presente quando o cache foi consultado (FetchOptions.cache). */
+      cache?: CacheStatus;
+      /** Só em hit do cache: momento (ms) em que a resposta foi obtida do servidor. */
+      fetchedAt?: number;
     }
   | {
       kind: "html";
       finalUrl: string;
       /** HTML já decodificado (header charset > <meta charset> > chardet). */
       html: string;
-    };
+      cache?: CacheStatus;
+      fetchedAt?: number;
+    }
+) & {
+  /** URL pedida (sem fragmento), presente só quando o conteúdo veio de uma URL alternativa (variante .md). */
+  requestedUrl?: string;
+};
 
 // ---------------------------------------------------------------- etapas 3-4
 
@@ -91,6 +136,8 @@ export type Source = "html" | "native-markdown";
 
 export interface Frontmatter {
   url: string;
+  /** URL pedida, quando o conteúdo veio de uma variante (`url` é a variante usada). */
+  requested_url?: string;
   canonical?: string;
   title?: string;
   description?: string;

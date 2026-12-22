@@ -1,5 +1,7 @@
 import { MAX_CONCURRENT_REQUESTS, MAX_QUEUED_REQUESTS } from "./constants.js";
+import { errors } from "./errors.js";
 import { createLimiter, LimiterError, type Limiter } from "./limiter.js";
+import { withCacheOptions } from "./stages/cache.js";
 import { fetchPage } from "./stages/fetch.js";
 import {
   matchFragment,
@@ -11,7 +13,14 @@ import {
   type HeadingInfo,
 } from "./stages/outline.js";
 import { firstH1, paginate, renderDocument } from "./stages/postprocess.js";
-import type { FetchOptions, Frontmatter, Mode, PageSlice, ToolInput, ToolMode } from "./types.js";
+import type { CacheStatus, FetchOptions, Frontmatter, Mode, PageSlice, ToolInput, ToolMode } from "./types.js";
+import {
+  DEFAULT_MAX_RESULTS,
+  QUERY_WITH_OUTLINE_MESSAGE,
+  QUERY_WITH_START_INDEX_MESSAGE,
+  searchDocument,
+  type SearchMatch,
+} from "./stages/search.js";
 import { conversionErrors } from "./worker/conversion-errors.js";
 import { convertHtmlInWorker, postProcessInWorker, type ConvertInWorkerOptions } from "./worker/client.js";
 
@@ -43,6 +52,14 @@ export type PipelineResult = PageSlice & {
   headings: OutlineEntry[] | null;
   /** true se `headings` foi cortada em MAX_STRUCTURED_HEADINGS (há mais headings do que os listados). */
   headings_truncated: boolean;
+  /** Como a resposta HTTP foi obtida (cache local de respostas). */
+  cache: CacheStatus;
+  /** Trechos devolvidos pela busca (parâmetro query), ou null/ausente sem query. */
+  matches?: SearchMatch[] | null;
+  /** Aviso do servidor sobre a busca (sem resultados, resultados omitidos), que vai FORA do envelope. */
+  search_notice?: string;
+  /** Só com RunOptions.collectLinks em página HTML: hrefs absolutos de todos os links do <body> (crawl). */
+  links?: string[];
 };
 
 /**
@@ -58,6 +75,16 @@ const MIN_OUTLINE_BODY_CHARS = 250;
 /** Modo de conversão efetivo: "outline" converte como "article" (e compartilha o arquivo salvo dele). */
 export function conversionMode(mode: ToolMode): Mode {
   return mode === "outline" ? "article" : mode;
+}
+
+/** query não combina com mode="outline" nem com paginação (start_index > 0). */
+export function assertSearchCombination(input: Pick<ToolInput, "mode" | "start_index">): void {
+  if (input.mode === "outline") {
+    throw errors.invalidArgument(QUERY_WITH_OUTLINE_MESSAGE);
+  }
+  if (input.start_index > 0) {
+    throw errors.invalidArgument(QUERY_WITH_START_INDEX_MESSAGE);
+  }
 }
 
 /** Fragmento (`#x`) da URL, sem o `#`, ou undefined. */
@@ -89,6 +116,8 @@ export function formatLocalIso(date: Date = new Date()): string {
 export type RunOptions = ConvertInWorkerOptions & {
   /** Semáforo de requisições (padrão: o global do processo; injetável em testes). */
   requestLimiter?: Limiter;
+  /** Devolve `links` (HTML) sem anexar a seção de links ao documento. Usado pelo crawl. */
+  collectLinks?: boolean;
 };
 
 /** Semáforo global: teto de requisições (fetch + conversão) em andamento no processo, somando todas as tools. */
@@ -100,6 +129,13 @@ export async function runPipeline(
   fetchOpts?: FetchOptions,
   runOpts: RunOptions = {},
 ): Promise<PipelineResult> {
+  // Validação de combinações antes de qualquer requisição (erro claro, sem gastar rede).
+  if (input.query !== undefined) assertSearchCombination(input);
+  return withRequestSlot(() => runPipelineUnlimited(input, fetchOpts, runOpts), runOpts);
+}
+
+/** Executa `fn` ocupando uma vaga do semáforo global de requisições (também usado por web2md_site_index). */
+export async function withRequestSlot<T>(fn: () => Promise<T>, runOpts: RunOptions = {}): Promise<T> {
   const limiter = runOpts.requestLimiter ?? defaultRequestLimiter;
   let release: () => void;
   try {
@@ -109,7 +145,7 @@ export async function runPipeline(
     throw err;
   }
   try {
-    return await runPipelineUnlimited(input, fetchOpts, runOpts);
+    return await fn();
   } finally {
     release();
   }
@@ -120,26 +156,45 @@ async function runPipelineUnlimited(
   fetchOpts: FetchOptions | undefined,
   runOpts: RunOptions,
 ): Promise<PipelineResult> {
-  const fetched = await fetchPage(input.url, fetchOpts);
+  // Seletores CSS precisam do DOM: pede só HTML (um servidor que negocia Markdown manda a página em HTML) e
+  // ignora prefer_markdown, que traria Markdown sem DOM.
+  const hasSelectors = input.include_selector !== undefined || (input.exclude_selectors?.length ?? 0) > 0;
+  const variantOpts: FetchOptions = hasSelectors
+    ? { ...fetchOpts, htmlOnly: true }
+    : input.prefer_markdown
+      ? { ...fetchOpts, preferMarkdown: true }
+      : { ...fetchOpts };
+  const fetched = await fetchPage(input.url, withCacheOptions(variantOpts, input.cache));
   if (runOpts.signal?.aborted) throw conversionErrors.aborted();
 
   // Seção: `section` é estrito (erro se não casar); o fragmento da URL é leniente (ignorado se não casar,
   // e não vale no modo outline, que quer o índice inteiro). Os headings são listados no worker.
   const outline = input.mode === "outline";
-  const wantHeadings = outline || input.section !== undefined || input.fragment !== undefined;
+  // Em hit do cache, fetched_at é o momento em que a página foi de fato obtida do servidor.
+  const fetchedAt = formatLocalIso(fetched.fetchedAt === undefined ? new Date() : new Date(fetched.fetchedAt));
+  const search = input.query !== undefined;
+  const wantHeadings = outline || search || input.section !== undefined || input.fragment !== undefined;
 
   let fm: Frontmatter;
   let body: string;
   let headings: HeadingInfo[] = [];
+  let links: string[] | undefined;
 
   if (fetched.kind === "native-markdown") {
+    // Seletores operam sobre o DOM do HTML: não há DOM numa resposta em Markdown nativo.
+    if (input.include_selector !== undefined || (input.exclude_selectors?.length ?? 0) > 0) {
+      throw errors.invalidArgument(
+        "include_selector/exclude_selectors só se aplicam a páginas HTML, e esta URL respondeu com Markdown nativo mesmo com o pedido só de HTML. Chame de novo sem os seletores (o Markdown nativo já vem sem menu e rodapé) e use section para recortar.",
+      );
+    }
     const out = await postProcessInWorker(fetched.markdown, wantHeadings, runOpts);
     body = out.body;
     headings = out.headings ?? [];
     fm = {
       url: fetched.finalUrl,
+      requested_url: fetched.requestedUrl,
       title: firstH1(body),
-      fetched_at: formatLocalIso(),
+      fetched_at: fetchedAt,
       source: "native-markdown",
     };
   } else {
@@ -149,31 +204,44 @@ async function runPipelineUnlimited(
         pageUrl: fetched.finalUrl,
         mode: conversionMode(input.mode),
         includeLinks: input.include_links,
+        collectLinks: runOpts.collectLinks === true,
         wantHeadings,
+        includeSelector: input.include_selector,
+        excludeSelectors: input.exclude_selectors,
       },
       runOpts,
     );
     const page = out.page!;
+    if (runOpts.collectLinks) links = page.links.map((l) => l.href);
     body = out.body;
     headings = out.headings ?? [];
     fm = {
       url: page.meta.url,
+      requested_url: fetched.requestedUrl,
       canonical: page.meta.canonical,
       title: page.meta.title,
       description: page.meta.description,
       lang: page.meta.lang,
-      fetched_at: formatLocalIso(),
+      fetched_at: fetchedAt,
       source: "html",
     };
   }
 
   const document = renderDocument(fm, body);
-  const common = { source: fm.source, url: fm.url, document, document_chars: document.length, title: fm.title };
+  const common = {
+    source: fm.source,
+    url: fm.url,
+    document,
+    document_chars: document.length,
+    title: fm.title,
+    cache: fetched.cache ?? ("bypass" as const),
+    ...(links ? { links } : {}),
+  };
 
   let target: HeadingInfo | undefined;
   if (wantHeadings) {
     if (input.section !== undefined) target = resolveSection(headings, input.section);
-    else if (!outline && input.fragment !== undefined) target = matchFragment(headings, input.fragment);
+    else if (!outline && !search && input.fragment !== undefined) target = matchFragment(headings, input.fragment);
   }
   // Offsets públicos são do documento completo: o corpo vem depois do frontmatter.
   const base = document.length - body.length;
@@ -207,6 +275,30 @@ async function runPipelineUnlimited(
       section: target ? toEntry(shiftHeadings([target], base)[0]!) : null,
       headings: listed.slice(0, MAX_STRUCTURED_HEADINGS).map(toEntry),
       headings_truncated: headingsTruncated,
+    };
+  }
+
+  if (search) {
+    // Busca: os melhores trechos (de toda a página ou só da seção pedida), limitados por max_chars.
+    // O arquivo salvo continua sendo o documento completo; offsets dos matches são do documento completo.
+    const found = searchDocument(body, headings, {
+      query: input.query!,
+      maxResults: input.max_results ?? DEFAULT_MAX_RESULTS,
+      maxChars: input.max_chars,
+      base,
+      prefix: renderDocument({ ...fm, ...sectionFm }, ""),
+      within: target,
+    });
+    return {
+      ...common,
+      text: found.text,
+      total_chars: document.length,
+      next_start_index: null,
+      section: target ? toEntry(shiftHeadings([target], base)[0]!) : null,
+      headings: null,
+      headings_truncated: false,
+      matches: found.matches,
+      search_notice: found.notice,
     };
   }
 

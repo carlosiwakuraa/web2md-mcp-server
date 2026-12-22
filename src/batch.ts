@@ -8,6 +8,7 @@ import { outputFileName, resolveOutputDir, saveConversion } from "./output.js";
 import { runPipeline } from "./pipeline.js";
 import { clientErrorMessage } from "./errors.js";
 import type { BatchInput } from "./schemas/batch-input.js";
+import { selectorFileTag } from "./stages/selectors.js";
 import type { Mode } from "./types.js";
 
 /** Mensagens fixas geradas pelo próprio lote (string) passam; erros só passam se forem Web2mdError. */
@@ -22,8 +23,9 @@ export const SAVE_FAILED_MESSAGE = "Convertida, mas não foi possível salvar o 
  * Executa `worker` sobre `items` com no máximo `limit` execuções simultâneas, gravando cada
  * resultado em `results[índice]` (ordem de entrada; posições não concluídas ficam `undefined`).
  * Depois de `isStopped()` nenhuma nova execução começa e conclusões tardias são descartadas.
+ * Exportada para o crawl (src/crawl/crawl.ts), que converte cada nível com o mesmo pool.
  */
-async function runPool<T, R>(
+export async function runPool<T, R>(
   items: T[],
   limit: number,
   worker: (item: T) => Promise<R>,
@@ -94,7 +96,14 @@ export async function handleBatch(input: BatchInput, deps: BatchDeps = {}): Prom
       ));
   // Estourado o prazo, aborta de fato as conversões pendentes (fila e workers), não só marca erro.
   const abort = new AbortController();
-  const save = deps.save ?? ((document, pageUrl, mode) => saveConversion(document, pageUrl, mode, outputDir));
+  // Seletores CSS valem para o lote todo e mudam o conteúdo: o nome do arquivo ganha `.sel-<hash>`.
+  const selTag = selectorFileTag(input.include_selector, input.exclude_selectors);
+  const selectors = {
+    ...(input.include_selector !== undefined ? { include_selector: input.include_selector } : {}),
+    ...(input.exclude_selectors !== undefined ? { exclude_selectors: input.exclude_selectors } : {}),
+  };
+  const save =
+    deps.save ?? ((document, pageUrl, mode, tag) => saveConversion(document, pageUrl, mode, outputDir, tag));
 
   // Deduplica por URL sem fragmento, mantendo a ordem e a primeira ocorrência (como pedida).
   const seen = new Set<string>();
@@ -111,7 +120,7 @@ export async function handleBatch(input: BatchInput, deps: BatchDeps = {}): Prom
 
   // Idempotente por arquivo de destino (nome derivado da URL final + modo, hash de 64 bits).
   const saveOnce = (document: string, pageUrl: string): Promise<string> => {
-    const key = outputFileName(pageUrl, input.mode);
+    const key = outputFileName(pageUrl, input.mode, selTag);
     let pending = saves.get(key);
     if (!pending) {
       // Depois do prazo nenhuma gravação nova começa.
@@ -120,7 +129,7 @@ export async function handleBatch(input: BatchInput, deps: BatchDeps = {}): Prom
         // Só o saver padrão: sabemos o destino e se o arquivo já existia antes desta gravação.
         const target = deps.save ? null : path.join(outputDir, key);
         const existed = target ? await lstat(target).then(() => true, () => false) : true;
-        const saved = await save(document, pageUrl, input.mode);
+        const saved = await save(document, pageUrl, input.mode, selTag);
         // Gravação iniciada no prazo que terminou depois: o item foi descartado, então o arquivo
         // recém-criado é órfão (um arquivo que já existia é de outra chamada e fica).
         if (expired && target && !existed) await rm(saved, { force: true }).catch(() => undefined);
@@ -141,13 +150,16 @@ export async function handleBatch(input: BatchInput, deps: BatchDeps = {}): Prom
           start_index: 0,
           include_links: input.include_links,
           return_content: true,
+          ...(input.cache ? { cache: input.cache } : {}),
+          ...selectors,
+          ...(input.prefer_markdown ? { prefer_markdown: true } : {}),
         },
         abort.signal,
       );
       // Conclusão tardia: não grava arquivo nem altera o resultado (já devolvido ao cliente).
       if (expired) return errorItem(url, input.mode, "Prazo do lote esgotado");
 
-      const slug = slugFromFileName(outputFileName(page.url, input.mode));
+      const slug = slugFromFileName(outputFileName(page.url, input.mode, selTag));
       let savedPath: string;
       try {
         savedPath = await saveOnce(page.document, page.url);

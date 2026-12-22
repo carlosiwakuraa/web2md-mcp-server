@@ -2,6 +2,7 @@ export const SERVER_NAME = "web2md-mcp-server";
 export const SERVER_VERSION = "1.5.0";
 export const TOOL_NAME = "web2md_fetch_markdown";
 export const BATCH_TOOL_NAME = "web2md_fetch_markdown_batch";
+export const SITE_INDEX_TOOL_NAME = "web2md_site_index";
 
 /** Variável de ambiente que sobrescreve a pasta onde as conversões são salvas. */
 export const OUTPUT_DIR_ENV = "WEB2MD_OUTPUT_DIR";

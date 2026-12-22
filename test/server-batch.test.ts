@@ -122,7 +122,7 @@ describe("tool de lote via stdio", () => {
   it("tools/list mostra as duas tools, com a regra de subagentes na descrição do lote", async () => {
     const r = await client.request("tools/list");
     const tools = r.result!.tools as Array<Record<string, any>>;
-    expect(tools.map((t) => t.name).sort()).toEqual(["web2md_fetch_markdown", BATCH]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["web2md_crawl", "web2md_fetch_markdown", BATCH, "web2md_site_index"]);
     const batch = tools.find((t) => t.name === BATCH)!;
     expect(batch.annotations).toMatchObject({
       readOnlyHint: false,
@@ -144,6 +144,21 @@ describe("tool de lote via stdio", () => {
     expect(Object.keys(batch.outputSchema.properties).sort()).toEqual(
       ["dispatch", "failed", "groups", "items", "objective", "output_dir", "succeeded", "total"].sort(),
     );
+  });
+
+  it("web2md_site_index: annotations, instructions e soft 404 via stdio", async () => {
+    const r = await client.request("tools/list");
+    const tool = (r.result!.tools as Array<Record<string, any>>).find((t) => t.name === "web2md_site_index")!;
+    expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(["full", "max_chars", "return_content", "start_index", "url"]);
+    expect(tool.inputSchema.additionalProperties).toBe(false);
+    expect(tool.description).toContain("WEB2MD_UNTRUSTED_CONTENT");
+    const discover = await client.request("server/discover");
+    expect(JSON.stringify(discover.result)).toContain("tente web2md_site_index");
+    // O servidor de teste responde HTML 200 em qualquer caminho desconhecido: soft 404 = ausente.
+    const call = await client.callTool("web2md_site_index", { url: `${baseUrl}/docs/x` });
+    expect(call.result!.isError).toBe(true);
+    expect(call.result!.content[0].text).toContain("não publica llms.txt");
   });
 
   it("server/discover traz a versão do package.json e instructions", async () => {
