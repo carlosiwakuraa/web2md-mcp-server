@@ -4,22 +4,22 @@ import { effectiveEnv } from "../env.js";
 import { errors } from "../errors.js";
 import { canonicalHost, lookupId, type GuardedLookup } from "./netpolicy.js";
 
-// ---------------------------------------------------------------- configuração
+// ---------------------------------------------------------------- configuration
 
 export interface ProxyEnv {
-  /** Valor de HTTP_PROXY / http_proxy (já sem espaços; vazio vira undefined). */
+  /** Value of HTTP_PROXY / http_proxy (already trimmed; empty becomes undefined). */
   httpProxy?: string;
-  /** Valor de HTTPS_PROXY / https_proxy. */
+  /** Value of HTTPS_PROXY / https_proxy. */
   httpsProxy?: string;
-  /** Valor bruto de NO_PROXY / no_proxy. */
+  /** Raw value of NO_PROXY / no_proxy. */
   noProxy?: string;
-  /** Nomes das variáveis de onde cada valor veio (para mensagens de configuração inválida). */
+  /** Names of the variables each value came from (for invalid configuration messages). */
   httpProxyVar?: string;
   httpsProxyVar?: string;
 }
 
 function pick(env: NodeJS.ProcessEnv, lower: string, upper: string): { value?: string; name: string } {
-  // A variável em minúsculas tem precedência (convenção do curl e do Node).
+  // The lowercase variable takes precedence (curl and Node convention).
   for (const name of [lower, upper]) {
     const value = effectiveEnv(env[name]);
     if (value) return { value, name };
@@ -27,7 +27,7 @@ function pick(env: NodeJS.ProcessEnv, lower: string, upper: string): { value?: s
   return { name: upper };
 }
 
-/** Lê HTTPS_PROXY/https_proxy, HTTP_PROXY/http_proxy e NO_PROXY/no_proxy. Variáveis vazias ou com placeholder `${...}` não resolvido contam como ausentes. */
+/** Reads HTTPS_PROXY/https_proxy, HTTP_PROXY/http_proxy and NO_PROXY/no_proxy. Variables that are empty or hold an unresolved `${...}` placeholder count as missing. */
 export function readProxyEnv(env: NodeJS.ProcessEnv = process.env): ProxyEnv {
   const http = pick(env, "http_proxy", "HTTP_PROXY");
   const https = pick(env, "https_proxy", "HTTPS_PROXY");
@@ -44,19 +44,19 @@ export function readProxyEnv(env: NodeJS.ProcessEnv = process.env): ProxyEnv {
 // -------------------------------------------------------------------- NO_PROXY
 
 export interface NoProxyEntry {
-  /** "*" = todos. Senão, host em minúsculas, sem "*." / "." iniciais e sem colchetes de IPv6. */
+  /** "*" = all. Otherwise, a lowercase host, without a leading "*." / "." and without IPv6 brackets. */
   host: string;
   port?: number;
-  /** false para IPs literais (casam só por igualdade). */
+  /** false for literal IPs (they match only by equality). */
   allowSubdomains: boolean;
 }
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 /**
- * Interpreta NO_PROXY: itens separados por vírgula/espaço. Aceita `*`, `host`,
- * `.sufixo`, `*.sufixo` e `host:porta` (inclusive `[::1]:8080`). Um domínio
- * casa com ele mesmo e com seus subdomínios.
+ * Parses NO_PROXY: comma/space-separated items. Accepts `*`, `host`,
+ * `.suffix`, `*.suffix` and `host:port` (including `[::1]:8080`). A domain
+ * matches itself and its subdomains.
  */
 export function parseNoProxy(raw: string | undefined): NoProxyEntry[] {
   if (!raw) return [];
@@ -68,7 +68,7 @@ export function parseNoProxy(raw: string | undefined): NoProxyEntry[] {
       entries.push({ host: "*", allowSubdomains: true });
       continue;
     }
-    // Remove um esquema eventual (ex.: "https://exemplo.com").
+    // Removes a scheme, if any (e.g. "https://example.com").
     item = item.replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/\/.*$/, "");
     let host = item;
     let port: number | undefined;
@@ -80,9 +80,9 @@ export function parseNoProxy(raw: string | undefined): NoProxyEntry[] {
       const [h, p] = item.split(":") as [string, string];
       host = h;
       if (/^\d+$/.test(p)) port = Number(p);
-      else if (p !== "") continue; // lixo depois dos dois pontos
+      else if (p !== "") continue; // garbage after the colon
     }
-    // IPv6 sem colchetes e sem porta fica inteiro em `host`.
+    // IPv6 without brackets and without a port stays whole in `host`.
     host = canonicalHost(host.replace(/^\*?\./, "")) ?? "";
     if (!host) continue;
     const isIp = IPV4.test(host) || host.includes(":");
@@ -96,10 +96,10 @@ function defaultPort(url: URL): number {
   return url.protocol === "https:" ? 443 : 80;
 }
 
-/** true se a URL deve ir direto, sem proxy, segundo as entradas de NO_PROXY. */
+/** true if the URL must go direct, without a proxy, according to the NO_PROXY entries. */
 export function matchesNoProxy(url: URL, entries: NoProxyEntry[]): boolean {
   const host = canonicalHost(url.hostname);
-  if (host === null) return false; // nome inválido nunca vai direto
+  if (host === null) return false; // an invalid name never goes direct
   const port = defaultPort(url);
   for (const e of entries) {
     if (e.host === "*") return true;
@@ -110,9 +110,9 @@ export function matchesNoProxy(url: URL, entries: NoProxyEntry[]): boolean {
   return false;
 }
 
-// ----------------------------------------------------------- escolha do proxy
+// ----------------------------------------------------------- proxy selection
 
-/** Normaliza o valor da variável para URL ("proxy:3128" vira "http://proxy:3128"); lança erro em português se inválido. */
+/** Normalizes the variable's value to a URL ("proxy:3128" becomes "http://proxy:3128"); throws an error in English if invalid. */
 function toProxyUrl(value: string, varName: string): URL {
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `http://${value}`;
   let url: URL;
@@ -128,13 +128,13 @@ function toProxyUrl(value: string, varName: string): URL {
 }
 
 export interface ProxyChoice {
-  /** URL completa do proxy, possivelmente com credenciais. NUNCA logar. */
+  /** Full proxy URL, possibly with credentials. NEVER log it. */
   url: string;
-  /** "host:porta" sem credenciais, seguro para mensagens. */
+  /** "host:port" without credentials, safe for messages. */
   label: string;
 }
 
-/** Proxy a usar para a URL de destino, ou null (conexão direta). */
+/** Proxy to use for the destination URL, or null (direct connection). */
 export function selectProxy(target: URL, proxyEnv: ProxyEnv): ProxyChoice | null {
   const isHttps = target.protocol === "https:";
   const value = isHttps ? proxyEnv.httpsProxy : proxyEnv.httpProxy;
@@ -152,7 +152,7 @@ export function hasProxyConfigured(proxyEnv: ProxyEnv): boolean {
 
 // -------------------------------------------------------------------- redaction
 
-/** Remove credenciais (user:pass@) de qualquer URL dentro do texto e os valores secretos conhecidos. */
+/** Removes credentials (user:pass@) from any URL inside the text, and the known secret values. */
 export function redactSecrets(text: string, proxyEnv?: ProxyEnv): string {
   let out = text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@");
   for (const value of [proxyEnv?.httpProxy, proxyEnv?.httpsProxy]) {
@@ -188,15 +188,15 @@ export function redactSecrets(text: string, proxyEnv?: ProxyEnv): string {
 // -------------------------------------------------------------------- dispatcher
 
 /**
- * Dispatcher que escolhe, por origem de cada requisição (inclusive em
- * redirects), entre conexão direta e um ProxyAgent. Assim redirects que
- * mudam de esquema ou caem em NO_PROXY usam o caminho correto.
+ * Dispatcher that chooses, by the origin of each request (including on
+ * redirects), between a direct connection and a ProxyAgent. This way redirects
+ * that change scheme or fall under NO_PROXY use the correct path.
  */
 class ProxyRouter extends Dispatcher {
   private readonly direct: Agent;
   private readonly proxies = new Map<string, ProxyAgent>();
 
-  /** `guardedLookup`: política de rede ativa; a conexão direta só aceita destinos cujo IP resolvido passe nela. */
+  /** `guardedLookup`: network policy active; the direct connection only accepts destinations whose resolved IP passes it. */
   constructor(
     private readonly proxyEnv: ProxyEnv,
     guardedLookup?: GuardedLookup,
@@ -212,7 +212,7 @@ class ProxyRouter extends Dispatcher {
     if (!choice) return this.direct;
     let agent = this.proxies.get(choice.url);
     if (!agent) {
-      // proxyTunnel:false => alvos http:// vão por forward proxy (sem CONNECT); https:// sempre usa túnel.
+      // proxyTunnel:false => http:// targets go through a forward proxy (no CONNECT); https:// always uses a tunnel.
       agent = new ProxyAgent({ uri: choice.url, proxyTunnel: false });
       this.proxies.set(choice.url, agent);
     }
@@ -258,9 +258,9 @@ class ProxyRouter extends Dispatcher {
 const routers = new Map<string, ProxyRouter>();
 
 /**
- * Dispatcher (cacheado por configuração) para o ambiente de proxy; undefined se não há proxy configurado.
- * Com `guardedLookup`, as conexões diretas (NO_PROXY) validam o IP resolvido; as feitas via proxy não podem
- * ser validadas localmente, pois quem resolve o nome é o proxy.
+ * Dispatcher (cached per configuration) for the proxy environment; undefined if no proxy is configured.
+ * With `guardedLookup`, direct connections (NO_PROXY) validate the resolved IP; those made through a proxy cannot
+ * be validated locally, since it is the proxy that resolves the name.
  */
 export function getProxyDispatcher(proxyEnv: ProxyEnv, guardedLookup?: GuardedLookup): Dispatcher | undefined {
   if (!hasProxyConfigured(proxyEnv)) return undefined;
@@ -278,7 +278,7 @@ export function getProxyDispatcher(proxyEnv: ProxyEnv, guardedLookup?: GuardedLo
   return router;
 }
 
-/** Fecha os dispatchers em cache (usado em testes). */
+/** Closes the cached dispatchers (used in tests). */
 export async function closeProxyDispatchers(): Promise<void> {
   const all = [...routers.values()];
   routers.clear();

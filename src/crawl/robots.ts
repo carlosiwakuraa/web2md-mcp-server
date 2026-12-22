@@ -1,36 +1,36 @@
 /**
- * robots.txt (RFC 9309), só o necessário para o crawl: grupos por User-agent, regras Allow/Disallow com
- * curingas `*` e `$`, Crawl-delay (extensão comum) e linhas Sitemap. Puro, sem I/O.
+ * robots.txt (RFC 9309), only what the crawl needs: groups by User-agent, Allow/Disallow rules with
+ * `*` and `$` wildcards, Crawl-delay (common extension) and Sitemap lines. Pure, no I/O.
  *
- * Escolha do grupo: se algum grupo nomeia um dos tokens deste servidor (ROBOTS_AGENT_TOKENS), valem as
- * regras de todos esses grupos; senão, as dos grupos `User-agent: *`; sem nenhum dos dois, tudo é permitido.
- * Decisão por regra: vence o padrão mais longo que casa com caminho+query; empate entre Allow e Disallow
- * favorece Allow. `Disallow:` vazio não proíbe nada. /robots.txt é sempre permitido.
+ * Group selection: if any group names one of this server's tokens (ROBOTS_AGENT_TOKENS), the rules of all
+ * those groups apply; otherwise, those of the `User-agent: *` groups; with neither, everything is allowed.
+ * Rule decision: the longest pattern that matches path+query wins; a tie between Allow and Disallow
+ * favors Allow. An empty `Disallow:` forbids nothing. /robots.txt is always allowed.
  */
 import { ROBOTS_AGENT_TOKENS } from "./constants.js";
 
 interface Rule {
   allow: boolean;
-  /** Tamanho do padrão original (prioridade). */
+  /** Length of the original pattern (priority). */
   length: number;
-  /** Partes literais entre os `*` (percent-encoding normalizado). */
+  /** Literal parts between the `*` (normalized percent-encoding). */
   segments: string[];
-  /** Padrão terminado em `$`: a última parte precisa casar no fim. */
+  /** Pattern ending in `$`: the last part must match at the end. */
   anchored: boolean;
 }
 
 export interface RobotsRules {
-  /** true se a URL pode ser buscada. */
+  /** true if the URL may be fetched. */
   isAllowed(url: URL): boolean;
-  /** URLs das linhas `Sitemap:` (todas, na ordem; podem ser de outra origem). */
+  /** URLs of the `Sitemap:` lines (all of them, in order; they may be from another origin). */
   sitemaps: string[];
-  /** Crawl-delay do grupo escolhido, em segundos, ou null. */
+  /** Crawl-delay of the chosen group, in seconds, or null. */
   crawlDelaySec: number | null;
 }
 
-/** Tudo permitido (robots.txt ausente, 4xx ou num formato que não é texto). */
+/** Everything allowed (robots.txt missing, 4xx or in a non-text format). */
 export const ALLOW_ALL: RobotsRules = { isAllowed: () => true, sitemaps: [], crawlDelaySec: null };
-/** Tudo proibido (robots.txt inacessível por erro do servidor: o RFC 9309 manda supor proibição total). */
+/** Everything forbidden (robots.txt unreachable due to a server error: RFC 9309 says to assume a full disallow). */
 export const DISALLOW_ALL: RobotsRules = {
   isAllowed: (url) => url.pathname === "/robots.txt",
   sitemaps: [],
@@ -38,9 +38,9 @@ export const DISALLOW_ALL: RobotsRules = {
 };
 
 /**
- * Padrão do robots.txt -> partes literais entre os `*` (`$` final = fim). O casamento é feito por
- * `matchRule`, em tempo linear: nada de RegExp, porque o padrão vem de um site não confiável e `.*`
- * repetido tem backtracking catastrófico (ReDoS) na thread principal.
+ * robots.txt pattern -> literal parts between the `*` (trailing `$` = end). Matching is done by
+ * `matchRule`, in linear time: no RegExp, because the pattern comes from an untrusted site and repeated
+ * `.*` has catastrophic backtracking (ReDoS) on the main thread.
  */
 function compilePattern(pattern: string): { segments: string[]; anchored: boolean } {
   const anchored = pattern.endsWith("$");
@@ -49,9 +49,9 @@ function compilePattern(pattern: string): { segments: string[]; anchored: boolea
 }
 
 /**
- * O alvo casa com a regra? A primeira parte precisa ser prefixo; as do meio são procuradas da esquerda para
- * a direita (a escolha mais à esquerda é sempre segura com `*`); com `$`, a última precisa terminar no fim.
- * Custo O(alvo x partes) com indexOf, sem retrocesso.
+ * Does the target match the rule? The first part must be a prefix; the middle ones are searched from left to
+ * right (the leftmost choice is always safe with `*`); with `$`, the last one must finish at the end.
+ * Cost O(target x parts) with indexOf, no backtracking.
  */
 export function matchRule(rule: { segments: string[]; anchored: boolean }, target: string): boolean {
   const { segments, anchored } = rule;
@@ -70,7 +70,7 @@ export function matchRule(rule: { segments: string[]; anchored: boolean }, targe
   return target.length - last.length >= pos && target.endsWith(last);
 }
 
-/** Normaliza percent-encoding para comparar padrão e URL do mesmo jeito (hex em maiúsculas). */
+/** Normalizes percent-encoding to compare pattern and URL the same way (uppercase hex). */
 function normalizeEncoding(value: string): string {
   return value.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase());
 }
@@ -109,9 +109,9 @@ export function parseRobots(text: string, agentTokens: readonly string[] = ROBOT
       if (value) sitemaps.push(value);
       continue;
     }
-    if (!current) continue; // regra antes de qualquer User-agent: ignorada
+    if (!current) continue; // rule before any User-agent: ignored
     if (key === "allow" || key === "disallow") {
-      if (!value) continue; // "Disallow:" vazio = sem restrição
+      if (!value) continue; // empty "Disallow:" = no restriction
       current.rules.push({ allow: key === "allow", length: value.length, ...compilePattern(value) });
     } else if (key === "crawl-delay") {
       const n = Number(value);

@@ -190,7 +190,7 @@ describe("fetchPage: rede e erros", () => {
 
   it("HTTP 404 e 500", async () => {
     const e404 = await expectCode(fetchPage(`${base}/404`), "HTTP_ERROR");
-    expect(e404.message).toBe(`Erro HTTP 404 ao acessar ${base}/404`);
+    expect(e404.message).toBe(`HTTP error 404 while accessing ${base}/404`);
     const e500 = await expectCode(fetchPage(`${base}/500`), "HTTP_ERROR");
     expect(e500.message).toContain("500");
   });
@@ -236,7 +236,7 @@ describe("fetchPage: rede e erros", () => {
         headers: { "content-type": "text/html", "content-length": String(MAX_BODY_BYTES + 1) },
       })) as typeof fetch;
     const e = await expectCode(fetchPage("https://example.com/", { fetchImpl }), "NETWORK_ERROR");
-    expect(e.message).toContain("limite");
+    expect(e.message).toContain("limit");
   });
 
   it("corpo acima de MAX_BODY_BYTES (stream sem content-length)", async () => {

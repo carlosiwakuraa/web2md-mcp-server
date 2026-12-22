@@ -1,7 +1,7 @@
 import type { HeadingInfo } from "../stages/outline.js";
 import type { ConvertedPage, Mode } from "../types.js";
 
-/** Trabalho enviado ao worker de conversão. */
+/** Work sent to the conversion worker. */
 export type ConvertRequest =
   | {
       kind: "html";
@@ -9,11 +9,11 @@ export type ConvertRequest =
       pageUrl: string;
       mode: Mode;
       includeLinks: boolean;
-      /** Coleta os links sem anexá-los ao corpo (crawl). */
+      /** Collects the links without appending them to the body (crawl). */
       collectLinks?: boolean;
-      /** Também lista os headings do corpo (parseHeadings), para outline/section/fragmento. */
+      /** Also lists the headings of the body (parseHeadings), for outline/section/fragment. */
       wantHeadings: boolean;
-      /** Seletores CSS (stages/selectors.ts); revalidados no worker. */
+      /** CSS selectors (stages/selectors.ts); revalidated in the worker. */
       includeSelector?: string;
       excludeSelectors?: string[];
       limits: { maxNodes: number; maxDepth: number };
@@ -21,14 +21,14 @@ export type ConvertRequest =
   | { kind: "markdown"; markdown: string; wantHeadings: boolean };
 
 export interface ConvertOutput {
-  /** Presente só em kind "html". */
+  /** Present only for kind "html". */
   page: ConvertedPage | null;
-  /** Corpo Markdown pós-processado (sem frontmatter). */
+  /** Post-processed Markdown body (without frontmatter). */
   body: string;
   headings: HeadingInfo[] | null;
 }
 
-/** Erro serializável de dentro do worker (instâncias de Error não atravessam o postMessage com a classe). */
+/** Serializable error from inside the worker (Error instances do not cross postMessage with their class). */
 export type WorkerErrorPayload =
   | { type: "web2md"; code: string; message: string }
   | { type: "stack-overflow" }

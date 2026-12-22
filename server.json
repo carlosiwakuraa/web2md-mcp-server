@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.carlosiwakuraa/web2md-mcp-server",
-  "description": "Converte URLs em Markdown GFM fiel à estrutura original, localmente, via stdio.",
+  "description": "Converts URLs to GFM Markdown faithful to the original structure, locally, over stdio.",
   "repository": {
     "url": "https://github.com/carlosiwakuraa/web2md-mcp-server",
     "source": "github"
@@ -18,18 +18,18 @@
       "environmentVariables": [
         {
           "name": "WEB2MD_OUTPUT_DIR",
-          "description": "Pasta onde os arquivos .md convertidos são salvos (padrão: pasta temporária do sistema).",
+          "description": "Folder where the converted .md files are saved (default: system temporary folder).",
           "isRequired": false
         },
         {
           "name": "HTTPS_PROXY",
-          "description": "Proxy para URLs https:// (ex.: http://proxy.empresa:8080). Pode conter usuário:senha; vazio = sem proxy.",
+          "description": "Proxy for https:// URLs (e.g. http://proxy.company:8080). May contain user:password; empty = no proxy.",
           "isRequired": false,
           "isSecret": true
         },
         {
           "name": "HTTP_PROXY",
-          "description": "Proxy para URLs http://. Sem ele, URLs http:// vão direto, sem proxy. Pode conter usuário:senha.",
+          "description": "Proxy for http:// URLs. Without it, http:// URLs go direct, with no proxy. May contain user:password.",
           "isRequired": false,
           "isSecret": true
         }

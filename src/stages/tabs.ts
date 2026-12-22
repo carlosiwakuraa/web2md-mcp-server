@@ -1,23 +1,23 @@
 /**
- * Grupos de abas ("npm / pnpm / yarn", "Windows / macOS / Linux") de sites de documentação.
+ * Tab groups ("npm / pnpm / yarn", "Windows / macOS / Linux") on documentation sites.
  *
- * Sem tratamento, o HTML perde informação: as abas inativas vêm com `hidden` (Docusaurus, Starlight) e
- * somem em cleanDom, e os rótulos viram uma linha solta ou uma lista de links, desligados dos blocos.
- * `normalizeTabs` roda ANTES da limpeza e reescreve cada grupo reconhecido como uma sequência de
- * painéis, cada um precedido de um parágrafo em negrito com o rótulo da aba:
+ * Without special handling, the HTML loses information: inactive tabs come with `hidden` (Docusaurus, Starlight) and
+ * disappear in cleanDom, and the labels become a stray line or a list of links, detached from the blocks.
+ * `normalizeTabs` runs BEFORE cleaning and rewrites each recognized group as a sequence of
+ * panels, each preceded by a bold paragraph with the tab label:
  *
  *   **npm**
  *   ```sh ... ```
  *   **yarn**
  *   ```sh ... ```
  *
- * Reconhecidos:
- *  - ARIA genérico (`[role=tablist]` + `[role=tab]` + `[role=tabpanel]`): Docusaurus, Starlight etc.;
+ * Recognized:
+ *  - generic ARIA (`[role=tablist]` + `[role=tab]` + `[role=tabpanel]`): Docusaurus, Starlight etc.;
  *  - VitePress (`.vp-code-group`);
  *  - MkDocs Material (`.tabbed-set`).
  *
- * Conservador: se rótulos e painéis não casam um a um, o grupo fica intocado. Grupos aninhados são
- * tratados do mais interno para o mais externo.
+ * Conservative: if labels and panels do not match one to one, the group is left untouched. Nested groups are
+ * handled from the innermost to the outermost.
  */
 
 const MAX_SCOPE_DEPTH = 4;
@@ -30,18 +30,18 @@ function labelOf(el: Element): string {
   return compactText(el) || (el.getAttribute("data-title") ?? el.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim();
 }
 
-/** Filhos diretos de `el` que casam com `selector` (sem `:scope`, que o jsdom nem sempre resolve). */
+/** Direct children of `el` that match `selector` (without `:scope`, which jsdom does not always resolve). */
 function childrenMatching(el: Element, selector: string): Element[] {
   const out: Element[] = [];
   for (let n = el.firstElementChild; n; n = n.nextElementSibling) if (n.matches(selector)) out.push(n);
   return out;
 }
 
-/** Revela o painel e insere o rótulo da aba logo antes dele. */
+/** Reveals the panel and inserts the tab label right before it. */
 function labelPanel(panel: Element, label: string): void {
   panel.removeAttribute("hidden");
   if (panel.getAttribute("aria-hidden") === "true") panel.removeAttribute("aria-hidden");
-  panel.removeAttribute("role"); // um grupo externo não pode mais tomar este painel por seu
+  panel.removeAttribute("role"); // an outer group can no longer take this panel as its own
   if (!label || !panel.parentNode) return;
   const doc = panel.ownerDocument;
   const p = doc.createElement("p");
@@ -53,7 +53,7 @@ function labelPanel(panel: Element, label: string): void {
 
 // ------------------------------------------------------------------- ARIA
 
-/** Painel de cada aba: por `aria-controls`, por `aria-labelledby` ou, com contagens iguais, por posição. */
+/** Panel of each tab: by `aria-controls`, by `aria-labelledby` or, with equal counts, by position. */
 function pairAria(tabs: Element[], panels: Element[]): Element[] | null {
   const used = new Set<Element>();
   const paired: Element[] = [];
@@ -72,7 +72,7 @@ function pairAria(tabs: Element[], panels: Element[]): Element[] | null {
 }
 
 function normalizeAriaTabs(doc: Document): void {
-  // Ordem inversa: os grupos internos (que vêm depois no documento) são resolvidos primeiro.
+  // Reverse order: the inner groups (which come later in the document) are resolved first.
   const lists = Array.from(doc.querySelectorAll('[role="tablist"]')).reverse();
   for (const list of lists) {
     if (!doc.contains(list)) continue;
@@ -94,18 +94,18 @@ function normalizeAriaTabs(doc: Document): void {
   }
 }
 
-// ------------------------------------------------------- grupos por posição
+// ----------------------------------------------------- groups by position
 
 interface PositionalGroup {
-  /** Contêiner do grupo. */
+  /** Container of the group. */
   group: string;
-  /** Filho direto do grupo que contém os rótulos. */
+  /** Direct child of the group that contains the labels. */
   labels: string;
-  /** Rótulo de cada aba, dentro de `labels`. */
+  /** Label of each tab, inside `labels`. */
   label: string;
-  /** Filho direto do grupo que contém os painéis. */
+  /** Direct child of the group that contains the panels. */
   panels: string;
-  /** Painel de cada aba, dentro de `panels`. */
+  /** Panel of each tab, inside `panels`. */
   panel: string;
 }
 
@@ -131,7 +131,7 @@ function normalizePositionalTabs(doc: Document, spec: PositionalGroup): void {
   }
 }
 
-/** Etapa 3 (antes de cleanDom remover `hidden`/`button`): reescreve grupos de abas como painéis rotulados. */
+/** Step 3 (before cleanDom removes `hidden`/`button`): rewrites tab groups as labelled panels. */
 export function normalizeTabs(doc: Document): void {
   normalizeAriaTabs(doc);
   for (const spec of POSITIONAL_GROUPS) normalizePositionalTabs(doc, spec);

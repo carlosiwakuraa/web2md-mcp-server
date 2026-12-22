@@ -123,7 +123,7 @@ describe("saveConversion", () => {
 
   it("caminho relativo em WEB2MD_OUTPUT_DIR falha com erro claro e não grava", async () => {
     const dir = resolveOutputDir({ WEB2MD_OUTPUT_DIR: "saida-relativa" });
-    await expect(saveConversion("x", "https://exemplo.com/", "article", dir)).rejects.toThrow(/caminho absoluto/);
+    await expect(saveConversion("x", "https://exemplo.com/", "article", dir)).rejects.toThrow(/absolute path/);
     expect(existsSync(path.resolve("saida-relativa"))).toBe(false);
   });
 
@@ -133,7 +133,7 @@ describe("saveConversion", () => {
     const alvo = path.join(tmp, "alvo-externo.txt");
     writeFileSync(alvo, "intocado");
     symlinkSync(alvo, path.join(dir, outputFileName(url, "article")));
-    await expect(saveConversion("x", url, "article", dir)).rejects.toThrow(/não é um arquivo regular/);
+    await expect(saveConversion("x", url, "article", dir)).rejects.toThrow(/is not a regular file/);
     expect(readFileSync(alvo, "utf8")).toBe("intocado");
     expect(readdirSync(dir).filter((n) => n.includes(".tmp-"))).toEqual([]);
   });
@@ -142,14 +142,14 @@ describe("saveConversion", () => {
     const dir = mkdtempSync(path.join(tmp, "dest-dir-"));
     const url = "https://exemplo.com/d";
     mkdirSync(path.join(dir, outputFileName(url, "article")));
-    await expect(saveConversion("x", url, "article", dir)).rejects.toThrow(/não é um arquivo regular/);
+    await expect(saveConversion("x", url, "article", dir)).rejects.toThrow(/is not a regular file/);
   });
 
   it("recusa documento acima do teto sem gravar", async () => {
     const dir = mkdtempSync(path.join(tmp, "big-"));
     const spy = vi.spyOn(Buffer, "byteLength").mockReturnValueOnce(10 * 1024 * 1024 * 1024);
     try {
-      await expect(saveConversion("x", "https://exemplo.com/g", "article", dir)).rejects.toThrow(/excede o limite/);
+      await expect(saveConversion("x", "https://exemplo.com/g", "article", dir)).rejects.toThrow(/exceeds the .* limit/);
     } finally {
       spy.mockRestore();
     }
@@ -225,7 +225,7 @@ describe.runIf(posix)("pasta padrão: validação de dono, tipo e permissão", (
     await withTmpdir(async (dir) => {
       const atacante = mkdtempSync(path.join(tmp, "atacante-"));
       symlinkSync(atacante, dir);
-      await expect(saveConversion("# x", "https://exemplo.com/a", "article", dir)).rejects.toThrow(/link simbólico/);
+      await expect(saveConversion("# x", "https://exemplo.com/a", "article", dir)).rejects.toThrow(/symbolic link/);
       expect(readdirSync(atacante)).toEqual([]);
       expect(lstatSync(dir).isSymbolicLink()).toBe(true);
     });
@@ -237,7 +237,7 @@ describe.runIf(posix)("pasta padrão: validação de dono, tipo e permissão", (
       const uid = process.getuid?.() ?? 0;
       const spy = vi.spyOn(process, "getuid").mockReturnValue(uid + 1);
       try {
-        await expect(prepareOutputDir(dir, true)).rejects.toThrow(/outro usuário/);
+        await expect(prepareOutputDir(dir, true)).rejects.toThrow(/another user/);
       } finally {
         spy.mockRestore();
       }
@@ -257,7 +257,7 @@ describe.runIf(posix)("pasta escolhida pelo usuário", () => {
       await saveConversion("# a", "https://exemplo.com/1", "article", dir);
       await saveConversion("# b", "https://exemplo.com/2", "article", dir);
       expect(err).toHaveBeenCalledTimes(1);
-      expect(String(err.mock.calls[0]?.[0])).toContain("acessível a outros usuários");
+      expect(String(err.mock.calls[0]?.[0])).toContain("accessible to other users");
     } finally {
       err.mockRestore();
     }

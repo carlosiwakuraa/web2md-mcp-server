@@ -20,12 +20,12 @@ Regravar tudo (sobrescreve; revisar o diff): `UPDATE_GOLDEN=all ...`.
 6. **details**: `<details>\n<summary>..</summary>\n\n<conteúdo em Markdown>\n\n</details>`.
 7. **Tabela complexa** (colspan/rowspan/bloco em célula): o `<table>` sai verbatim (outerHTML, uma linha; as fixtures não têm espaço entre tags), cercado por linhas em branco, sem converter/resolver nada dentro. (A implementação atual indenta o HTML; decidir.)
 8. **Pipe em célula**: `\|`, também dentro de `code` na célula (obrigatório em GFM). `|` solto em parágrafo também é escapado.
-9. **video/audio/iframe**: `[Vídeo: título](src)`, áudio usa `Áudio:`, iframe usa `Vídeo:`. Sem `title`: `[Vídeo](src)` (`media-no-title`; a implementação atual escreve `[Vídeo: sem título]`).
+9. **video/audio/iframe**: `[Video: título](src)`, áudio usa `Audio:`, iframe usa `Video:`. Sem `title`: `[Video](src)` (`media-no-title`; a implementação atual escreve `[Video: untitled]`).
 10. **Math**: inline `$tex$`; display em bloco `$$\ntex\n$$`. MathJax v2 (`<script type="math/tex">`) exige tratar o script ANTES da limpeza da etapa 3 e descartar os quadros renderizados (`.MathJax*`). KaTeX: `.katex-html` é `aria-hidden` e some; vale a anotação `application/x-tex`.
 11. **Escapes**: `* _ \` |` sempre fora de código; `[` e `]` ambos; `#` só no início de linha seguido de espaço (`C#` fica). `_` dentro de palavra: escapado (literal da SPEC) em `escape-ambiguous` (a implementação atual não escapa). Não testados: `\`, `+`, `-`, `>`, `<`.
 12. **Links**: href só com fragmento (`#x`, `#`) fica como está (não absolutiza; senão os `<a id>` perdem sentido). Texto == URL (também após resolver relativo) vira `<url>`. `<base href>` relativo resolve contra a url da página.
 13. **srcset**: maior `w` ou maior `x`; vale quando `src` é vazio/ausente; `src` presente prevalece.
-14. **include_links**: `## Links da página`, linha em branco, lista `- [texto](url)` em ordem de aparição; deduplica pares (texto, href) idênticos; ignora âncora vazia e link só-fragmento; mantém `mailto:`.
+14. **include_links**: `## Page links`, linha em branco, lista `- [texto](url)` em ordem de aparição; deduplica pares (texto, href) idênticos; ignora âncora vazia e link só-fragmento; mantém `mailto:`.
 15. **NBSP** (`&nbsp;`) vira espaço comum. Sem normalização Unicode (combinante preservado).
 16. **H1 fora do conteúdo extraído** (modo article, h1 só no `<header>` fora do `main`): usa `<title>`.
 17. **Espaço no fim de linha dentro de bloco de código**: não coberto (as fixtures não têm).

@@ -88,7 +88,7 @@ describe("convertHtml com seletores", () => {
   it("seletor inválido vira INVALID_ARGUMENT citando o seletor sanitizado", () => {
     const inc = catchErr(() => convert({ includeSelector: "div[[\n<<<WEB2MD" }));
     expect(inc.code).toBe("INVALID_ARGUMENT");
-    expect(inc.message).toContain("Seletor CSS inválido");
+    expect(inc.message).toContain("Invalid or unsupported CSS selector");
     expect(inc.message).toContain("include_selector");
     expect(inc.message).toContain('"div[[ <<<WEB2MD"');
     expect(inc.message).not.toContain("\n");
@@ -103,7 +103,7 @@ describe("convertHtml com seletores", () => {
     const err = catchErr(() => convert({ includeSelector: ".nao-existe" }));
     expect(err.code).toBe("EMPTY_CONTENT");
     expect(err.message).toContain('".nao-existe"');
-    expect(err.message).toContain("Confira o seletor");
+    expect(err.message).toContain("Check the selector");
     expect(err.message).toContain('mode="full"');
   });
 
@@ -330,7 +330,7 @@ describe("worker e pipeline", { timeout: 30_000 }, () => {
     ).catch((e) => e);
     expect(err).toBeInstanceOf(Web2mdError);
     expect(err.code).toBe("INVALID_ARGUMENT");
-    expect(err.message).toContain("Markdown nativo");
+    expect(err.message).toContain("native Markdown");
   });
 });
 

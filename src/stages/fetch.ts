@@ -49,15 +49,15 @@ import {
   type ProxyEnv,
 } from "./proxy.js";
 
-// ------------------------------------------------------------ regras por domínio
+// ------------------------------------------------------------ per-domain rules
 
 /**
- * Regra de reescrita de URL por domínio. `rewrite` devolve a URL alternativa a
- * tentar primeiro, ou null se a regra não se aplica. Se a alternativa falhar
- * (HTTP 4xx ou content-type não suportado), caímos para a URL original.
+ * Per-domain URL rewrite rule. `rewrite` returns the alternative URL to try
+ * first, or null if the rule does not apply. If the alternative fails
+ * (HTTP 4xx or unsupported content type), we fall back to the original URL.
  */
 interface DomainRule {
-  /** Hostname exato ou sufixo de domínio (ex.: "developer.apple.com"). */
+  /** Exact hostname or domain suffix (e.g. "developer.apple.com"). */
   host: string;
   rewrite(url: URL): URL | null;
 }
@@ -76,15 +76,15 @@ const DOMAIN_RULES: DomainRule[] = [
   },
 ];
 
-/** URL alternativa tentada antes da original; `textOnly` restringe a resposta a Markdown/text/plain. */
+/** Alternative URL tried before the original; `textOnly` restricts the response to Markdown/text/plain. */
 interface Alternative {
   url: URL;
   textOnly: boolean;
 }
 
 /**
- * Variantes `.md` de uma URL (prefer_markdown): `/a/b` -> `/a/b.md`; `/a/b/` -> `/a/b/index.md` e
- * `/a/b.md`; URL que já termina em `.md` não tem variante. A query é preservada e o fragmento descartado.
+ * `.md` variants of a URL (prefer_markdown): `/a/b` -> `/a/b.md`; `/a/b/` -> `/a/b/index.md` and
+ * `/a/b.md`; a URL already ending in `.md` has no variant. The query is preserved and the fragment discarded.
  */
 export function markdownVariants(url: URL): URL[] {
   const path = url.pathname;
@@ -100,7 +100,7 @@ export function markdownVariants(url: URL): URL[] {
   return trimmed === "" ? [make("/index.md")] : [make(`${trimmed}/index.md`), make(`${trimmed}.md`)];
 }
 
-/** Alternativas a tentar antes da URL original: regras de domínio e, com prefer_markdown, as variantes `.md`. */
+/** Alternatives to try before the original URL: domain rules and, with prefer_markdown, the `.md` variants. */
 function findAlternatives(url: URL, preferMarkdown: boolean): Alternative[] {
   const out: Alternative[] = [];
   const host = url.hostname.toLowerCase();
@@ -121,17 +121,17 @@ function findAlternatives(url: URL, preferMarkdown: boolean): Alternative[] {
   return out;
 }
 
-// ------------------------------------------------------------------ utilitários
+// ------------------------------------------------------------------ utilities
 
-/** Erro HTTP com o status preservado (para decidir o fallback). */
+/** HTTP error with the status preserved (to decide on the fallback). */
 class HttpFailure extends Web2mdError {
   constructor(
     readonly status: number,
     url: string,
-    /** Espera pedida pelo servidor via Retry-After, em ms (sem teto aplicado). */
+    /** Wait requested by the server via Retry-After, in ms (no cap applied). */
     readonly retryAfterMs?: number,
   ) {
-    // Retry-After acima do teto: não retentamos; avisa na mensagem (texto base preservado).
+    // Retry-After above the cap: we do not retry; the message says so (base text preserved).
     const base = errors.http(status, url);
     const wait =
       retryAfterMs !== undefined && RETRY_STATUS_CODES.includes(status) && retryAfterMs > RETRY_MAX_DELAY_MS
@@ -141,12 +141,12 @@ class HttpFailure extends Web2mdError {
       base.code,
       wait === undefined
         ? base.message
-        : `${base.message}. O servidor pediu para aguardar ${wait} antes de nova tentativa; não repeti automaticamente.`,
+        : `${base.message}. The server asked to wait ${wait} before another attempt; I did not retry automatically.`,
     );
   }
 }
 
-/** Falha de rede/proxy, marcando se vale nova tentativa. */
+/** Network/proxy failure, flagging whether another attempt is worthwhile. */
 class NetworkFailure extends Web2mdError {
   constructor(
     base: Web2mdError,
@@ -157,9 +157,9 @@ class NetworkFailure extends Web2mdError {
 }
 
 /**
- * Falha "definitiva" de uma URL alternativa, que autoriza cair para a próxima: HTTP 4xx que não é
- * repetido (429 esgotado não conta: é o mesmo host) ou content-type não suportado. Rede, timeout,
- * bloqueio da política de rede e 5xx nunca contam.
+ * "Definitive" failure of an alternative URL, which allows falling back to the next one: an HTTP 4xx that is
+ * not retried (an exhausted 429 does not count: it is the same host) or an unsupported content type. Network
+ * errors, timeouts, network policy blocks and 5xx never count.
  */
 export function isDefinitiveMiss(err: unknown): boolean {
   return (
@@ -168,10 +168,10 @@ export function isDefinitiveMiss(err: unknown): boolean {
   );
 }
 
-/** Teto aplicado ao Retry-After lido (valores absurdos viram um número finito). */
+/** Cap applied to the parsed Retry-After (absurd values become a finite number). */
 const RETRY_AFTER_CAP_MS = 7 * 24 * 3600 * 1000;
 
-/** Retry-After em segundos ou data HTTP -> ms (>= 0, limitado a 7 dias); undefined se ausente/inválido. */
+/** Retry-After in seconds or as an HTTP date -> ms (>= 0, capped at 7 days); undefined if missing/invalid. */
 export function parseRetryAfter(header: string | null | undefined, nowMs: number): number | undefined {
   const value = header?.trim();
   if (!value) return undefined;
@@ -181,15 +181,15 @@ export function parseRetryAfter(header: string | null | undefined, nowMs: number
   return Math.min(Math.max(0, date - nowMs), RETRY_AFTER_CAP_MS);
 }
 
-/** Espera legível ("120 s", "2 h", "mais de 24 h"), nunca notação científica nem "Infinity". */
+/** Readable wait ("120 s", "2 h", "more than 24 h"), never scientific notation or "Infinity". */
 function formatWait(ms: number): string {
   const seconds = Number.isFinite(ms) ? Math.ceil(ms / 1000) : Number.POSITIVE_INFINITY;
   if (seconds <= 3600) return `${seconds} s`;
   if (seconds <= 24 * 3600) return `${Math.ceil(seconds / 3600)} h`;
-  return "mais de 24 h";
+  return "more than 24 h";
 }
 
-/** Texto da URL para mensagens: corta entradas gigantes. */
+/** URL text for messages: cuts huge inputs. */
 function shortUrl(raw: string): string {
   return raw.length > 200 ? `${raw.slice(0, 200)}…` : raw;
 }
@@ -205,7 +205,7 @@ function parseUrl(raw: string): URL {
   return url;
 }
 
-/** Limite do corpo em bytes: WEB2MD_MAX_BODY_MB (1–50, valores fora da faixa são ajustados) ou o padrão. */
+/** Body limit in bytes: WEB2MD_MAX_BODY_MB (1–50, out-of-range values are clamped) or the default. */
 export function maxBodyBytes(env: NodeJS.ProcessEnv = process.env): number {
   const raw = effectiveEnv(env[MAX_BODY_MB_ENV]);
   if (!raw) return MAX_BODY_BYTES;
@@ -225,7 +225,7 @@ function parseContentType(header: string | null): { type: string; charset?: stri
   return { type: (typePart ?? "").trim().toLowerCase(), charset };
 }
 
-/** Todos os `code` na cadeia de causas (inclui AggregateError). */
+/** Every `code` in the cause chain (includes AggregateError). */
 function collectCodes(err: unknown, depth = 0, out: string[] = []): string[] {
   if (!err || typeof err !== "object" || depth > 5) return out;
   const e = err as { code?: unknown; cause?: unknown; errors?: unknown };
@@ -243,7 +243,7 @@ function collectMessages(err: unknown, depth = 0, out: string[] = []): string[] 
   return out;
 }
 
-/** Códigos que, com proxy em uso, indicam falha ao alcançar o próprio proxy. */
+/** Codes that, with a proxy in use, indicate a failure to reach the proxy itself. */
 const PROXY_CONNECT_CODES = new Set([
   "ECONNREFUSED",
   "ENOTFOUND",
@@ -264,9 +264,9 @@ function mapError(
 ): Web2mdError {
   if (err instanceof Web2mdError) return err;
   const codes = collectCodes(err);
-  // Bloqueio no lookup da conexão (IP resolvido privado): mesma mensagem do bloqueio por nome/IP literal.
+  // Blocked in the connection lookup (private resolved IP): same message as a block by name/literal IP.
   if (codes.includes(BLOCKED_CODE)) return new Web2mdError("NETWORK_ERROR", BLOCKED_MESSAGE);
-  // Com a política ativa, falhas de conexão não distinguem o motivo (evita mapear a rede interna).
+  // With the policy active, connection failures do not reveal the reason (prevents mapping the internal network).
   const opaque = () => new Web2mdError("NETWORK_ERROR", BLOCKED_MESSAGE);
 
   const e = err as { name?: string; message?: string; cause?: unknown } | null;
@@ -279,7 +279,7 @@ function mapError(
   }
 
   const transient = codes.some((c) => RETRY_NETWORK_CODES.includes(c));
-  // `code` de DOMException é numérico; só usamos códigos textuais (ex.: ECONNRESET).
+  // DOMException's `code` is numeric; we only use textual codes (e.g. ECONNRESET).
   const causeCode = typeof cause?.code === "string" ? cause.code : undefined;
   const detail = redactSecrets(String(causeCode ?? cause?.message ?? e?.message ?? String(err)), proxyEnv);
 
@@ -302,11 +302,11 @@ function mapError(
   return new NetworkFailure(policy.restricted ? opaque() : errors.network(url, detail), transient);
 }
 
-/** Lê o corpo como stream, abortando se passar de MAX_BODY_BYTES. */
+/** Reads the body as a stream, aborting if it exceeds MAX_BODY_BYTES. */
 async function readBody(res: Response, url: string, maxBytes: number): Promise<Buffer> {
   const limitMb = +(maxBytes / (1024 * 1024)).toFixed(1);
   const tooBig = () =>
-    errors.network(url, `a resposta excede o limite de ${limitMb} MB e foi descartada`);
+    errors.network(url, `the response exceeds the limit of ${limitMb} MB and was discarded`);
 
   const declared = Number(res.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) {
@@ -331,19 +331,19 @@ async function readBody(res: Response, url: string, maxBytes: number): Promise<B
   return Buffer.concat(chunks, total);
 }
 
-// ------------------------------------------------------------------- decodificação
+// ------------------------------------------------------------------- decoding
 
-/** Normaliza o nome do charset; null se o iconv-lite não o conhece. */
+/** Normalizes the charset name; null if iconv-lite does not know it. */
 function normalizeCharset(label: string | null | undefined): string | null {
   if (!label) return null;
   let name = label.trim().toLowerCase().replace(/^["']|["']$/g, "");
   if (!name) return null;
-  // Convenção web (WHATWG): latin1/ascii são, na prática, windows-1252.
+  // Web convention (WHATWG): latin1/ascii are, in practice, windows-1252.
   if (["iso-8859-1", "iso8859-1", "latin1", "l1", "us-ascii", "ascii"].includes(name)) {
     name = "windows-1252";
   }
   if (name === "utf8") name = "utf-8";
-  // utf-16 declarado em <meta> não pode ser real (o meta seria ilegível): trate como utf-8.
+  // utf-16 declared in <meta> cannot be real (the meta would be unreadable): treat it as utf-8.
   return iconv.encodingExists(name) ? name : null;
 }
 
@@ -367,34 +367,34 @@ function isValidUtf8(buf: Buffer): boolean {
 
 function sniffMetaCharset(buf: Buffer): string | null {
   const head = buf.subarray(0, 4096).toString("latin1");
-  // Cobre <meta charset="x"> e <meta http-equiv="Content-Type" content="...; charset=x">.
+  // Covers <meta charset="x"> and <meta http-equiv="Content-Type" content="...; charset=x">.
   const m = /<meta\s[^>]*?charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)/i.exec(head);
   return m?.[1] ?? null;
 }
 
 function decodeWith(buf: Buffer, encoding: string): string {
-  // stripBOM padrão do iconv-lite remove o BOM do início.
+  // iconv-lite's default stripBOM removes the leading BOM.
   return iconv.decode(buf, encoding);
 }
 
 function decodeText(buf: Buffer, headerCharset: string | undefined, isHtml: boolean): string {
-  // 1. BOM tem precedência sobre qualquer declaração (como no HTML5).
+  // 1. The BOM takes precedence over any declaration (as in HTML5).
   const bom = detectBom(buf);
   if (bom) return decodeWith(buf, bom.encoding);
 
-  // 2. charset do header.
+  // 2. charset from the header.
   const fromHeader = normalizeCharset(headerCharset);
   if (fromHeader) return decodeWith(buf, fromHeader);
 
-  // 3. <meta> (só HTML).
+  // 3. <meta> (HTML only).
   if (isHtml) {
     const fromMeta = normalizeCharset(sniffMetaCharset(buf));
     if (fromMeta && !fromMeta.startsWith("utf-16")) return decodeWith(buf, fromMeta);
   }
 
-  // 4. UTF-8 válido é quase certamente UTF-8; senão, detecção automática.
+  // 4. Valid UTF-8 is almost certainly UTF-8; otherwise, automatic detection.
   if (isValidUtf8(buf)) return decodeWith(buf, "utf-8");
-  // Só o início: o chardet é O(n) em JS puro e travaria o event loop num corpo de dezenas de MB.
+  // Only the beginning: chardet is O(n) in pure JS and would block the event loop on a body of tens of MB.
   const guessed = normalizeCharset(detectCharset(buf.subarray(0, CHARSET_DETECT_BYTES)));
   return decodeWith(buf, guessed ?? "utf-8");
 }
@@ -413,53 +413,53 @@ function looksLikeHtml(buf: Buffer): boolean {
   );
 }
 
-// --------------------------------------------------------------------- fetch único
+// --------------------------------------------------------------------- single fetch
 
-/** Contexto compartilhado pelas tentativas de uma chamada a fetchPage. */
+/** Context shared by the attempts of one fetchPage call. */
 interface FetchContext {
   fetchImpl: typeof fetch;
   dispatcher: Dispatcher | undefined;
   proxyEnv: ProxyEnv;
   policy: NetworkPolicy;
   maxBodyBytes: number;
-  /** Orçamento total (para a mensagem de timeout). */
+  /** Total budget (for the timeout message). */
   totalMs: number;
-  /** Instante (Date.now) em que o orçamento acaba. */
+  /** Instant (Date.now) at which the budget runs out. */
   deadline: number;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   random: () => number;
-  /** Revalidação de uma entrada do cache (requisição condicional). */
+  /** Revalidation of a cache entry (conditional request). */
   validators?: Validators;
-  /** Só Markdown e text/plain (que não pareça HTML); HTML vira content-type não suportado. */
+  /** Only Markdown and text/plain (that does not look like HTML); HTML becomes an unsupported content type. */
   textOnly: boolean;
-  /** Pede só HTML (seletores CSS precisam do DOM): Accept sem text/markdown. */
+  /** Requests HTML only (CSS selectors need the DOM): Accept without text/markdown. */
   htmlOnly: boolean;
-  /** Só em fetchTextResource: aceita APENAS estes tipos de texto (nunca HTML/Markdown) e devolve o texto cru. */
+  /** Only in fetchTextResource: accepts ONLY these text types (never HTML/Markdown) and returns the raw text. */
   textResource?: TextResourceSpec;
 }
 
-/** Resultado de fetchOnce com ctx.textResource: o texto cru. */
+/** Result of fetchOnce with ctx.textResource: the raw text. */
 type TextFetch = { kind: "text" } & TextResource;
 
-/** Accept com seletores CSS: só HTML, para um servidor que negocia Markdown mandar a página com DOM. */
+/** Accept with CSS selectors: HTML only, so a server that negotiates Markdown sends the page with a DOM. */
 const HTML_ONLY_ACCEPT = "text/html, application/xhtml+xml;q=0.9";
 
-/** Accept das buscas que só aceitam texto (variante .md, llms.txt). */
+/** Accept for fetches that only take text (.md variant, llms.txt). */
 const TEXT_ONLY_ACCEPT = "text/markdown, text/plain;q=0.9";
 
-/** Status de redirect seguidos manualmente (cada salto é validado antes de ser requisitado). */
+/** Redirect statuses followed manually (each hop is validated before being requested). */
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 10;
 
-/** Validadores de uma entrada do cache, enviados só ao salto cuja URL é a URL final guardada. */
+/** Validators of a cache entry, sent only to the hop whose URL is the stored final URL. */
 interface Validators {
   finalUrl: string;
   etag: string | null;
   lastModified: string | null;
 }
 
-/** Resposta bruta (já validada: status 2xx, tipo suportado, corpo dentro do limite) ou 304 da revalidação. */
+/** Raw response (already validated: 2xx status, supported type, body within the limit) or 304 from revalidation. */
 type RawFetch =
   | {
       notModified: false;
@@ -469,14 +469,14 @@ type RawFetch =
       etag: string | null;
       lastModified: string | null;
       cacheControl: string | null;
-      /** Veio de uma busca só-texto: decodificar sempre como Markdown. */
+      /** Came from a text-only fetch: always decode as Markdown. */
       textOnly: boolean;
-      /** URL pedida, quando a resposta veio de uma URL alternativa (variante .md). */
+      /** Requested URL, when the response came from an alternative URL (.md variant). */
       requestedUrl?: string;
     }
   | { notModified: true; finalUrl: string; cacheControl: string | null; requestedUrl?: string };
 
-/** Decodifica a resposta bruta (da rede ou do cache) no FetchResult. */
+/** Decodes the raw response (from the network or the cache) into the FetchResult. */
 function decodeRaw(
   finalUrl: string,
   contentType: string | null,
@@ -529,29 +529,29 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
       const location = REDIRECT_STATUS.has(res.status) ? res.headers.get("location") : null;
       if (!location) break;
       await res.body?.cancel().catch(() => undefined);
-      if (hops >= MAX_REDIRECTS) throw errors.network(url, `mais de ${MAX_REDIRECTS} redirecionamentos`);
+      if (hops >= MAX_REDIRECTS) throw errors.network(url, `more than ${MAX_REDIRECTS} redirects`);
       let next: URL;
       try {
         next = new URL(location, current);
       } catch {
-        throw errors.network(url, "redirecionamento com destino inválido");
+        throw errors.network(url, "redirect with an invalid destination");
       }
       if (next.protocol !== "http:" && next.protocol !== "https:") {
-        throw errors.network(url, "redirecionamento para um esquema não suportado");
+        throw errors.network(url, "redirect to an unsupported scheme");
       }
-      // Destino proibido tem precedência: o erro de downgrade não pode revelar nada sobre ele.
+      // A forbidden destination takes precedence: the downgrade error must not reveal anything about it.
       checkDestination(next, ctx.policy);
       if (current.protocol === "https:" && next.protocol === "http:" && !ctx.policy.allowHttpsDowngrade) {
         throw errors.network(
           url,
-          `o servidor redirecionou de https:// para http:// (conexão sem criptografia), o que foi recusado. Para permitir, defina ${ALLOW_DOWNGRADE_ENV}=1`,
+          `the server redirected from https:// to http:// (unencrypted connection), which was refused. To allow it, set ${ALLOW_DOWNGRADE_ENV}=1`,
         );
       }
       current = next;
     }
     const finalUrl = res.url || current.href;
 
-    // 304 só vale como resposta a uma requisição condicional nossa (senão é um status inesperado).
+    // 304 is only valid as a response to our own conditional request (otherwise it is an unexpected status).
     if (res.status === 304 && conditional) {
       await res.body?.cancel().catch(() => undefined);
       return { notModified: true, finalUrl: current.href, cacheControl: res.headers.get("cache-control") };
@@ -566,7 +566,7 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
     const contentType = res.headers.get("content-type");
     const { type, charset } = parseContentType(contentType);
     if (ctx.textResource) {
-      // Opção estreita (robots.txt/sitemaps do crawl): só os tipos pedidos (ou ausente), nunca HTML/Markdown.
+      // Narrow option (the crawl's robots.txt/sitemaps): only the requested types (or missing), never HTML/Markdown.
       if (type && !ctx.textResource.types.includes(type)) {
         await res.body?.cancel().catch(() => undefined);
         throw errors.unsupportedContentType(type, url);
@@ -577,13 +577,13 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
     const isMarkdown = type === "text/markdown" || type === "text/x-markdown";
     const isHtmlType = type === "text/html" || type === "application/xhtml+xml";
     if (ctx.textOnly) {
-      // Só nesta busca explícita text/plain é aceito; HTML (inclusive soft 404) e tipo ausente, não.
+      // Only in this explicit fetch is text/plain accepted; HTML (including soft 404s) and a missing type are not.
       if (!isMarkdown && type !== "text/plain") {
         await res.body?.cancel().catch(() => undefined);
         throw errors.unsupportedContentType(type, url);
       }
       const text = await readBody(res, url, ctx.maxBodyBytes);
-      if (looksLikeHtml(text)) throw errors.unsupportedContentType(`${type} (corpo HTML)`, url);
+      if (looksLikeHtml(text)) throw errors.unsupportedContentType(`${type} (HTML body)`, url);
       return {
         notModified: false,
         finalUrl,
@@ -622,7 +622,7 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
 
 // ----------------------------------------------------------------------- retry
 
-/** Espera (ms) antes da próxima tentativa, ou null se o erro não é repetível. */
+/** Wait (ms) before the next attempt, or null if the error is not retryable. */
 function retryDelayMs(err: unknown, attempt: number, random: () => number): number | null {
   let retryAfter: number | undefined;
   if (err instanceof HttpFailure) {
@@ -631,14 +631,14 @@ function retryDelayMs(err: unknown, attempt: number, random: () => number): numb
   } else if (err instanceof NetworkFailure) {
     if (!err.transient) return null;
   } else {
-    return null; // timeout, tipo não suportado, URL inválida, corpo grande, etc.
+    return null; // timeout, unsupported type, invalid URL, large body, etc.
   }
   if (retryAfter !== undefined) {
-    // O servidor pediu mais do que toleramos esperar: retentar antes só martelaria o host.
+    // The server asked for more than we are willing to wait: retrying sooner would only hammer the host.
     if (retryAfter > RETRY_MAX_DELAY_MS) return null;
     return retryAfter;
   }
-  // Backoff exponencial com jitter entre 50% e 100% do valor nominal.
+  // Exponential backoff with jitter between 50% and 100% of the nominal value.
   const nominal = RETRY_BASE_DELAY_MS * 2 ** attempt;
   return Math.min(Math.round(nominal * (0.5 + random() * 0.5)), RETRY_MAX_DELAY_MS);
 }
@@ -653,7 +653,7 @@ async function fetchWithRetry(target: URL, ctx: FetchContext): Promise<RawFetch 
       if (attempt >= RETRY_MAX_RETRIES) throw err;
       const delay = retryDelayMs(err, attempt, ctx.random);
       if (delay === null) throw err;
-      // Sem tempo para esperar e ainda tentar de novo: falha agora, sem estourar o orçamento.
+      // No time to wait and still try again: fail now, without blowing the budget.
       if (delay >= ctx.deadline - ctx.now()) throw err;
       await ctx.sleep(delay);
     }
@@ -662,21 +662,21 @@ async function fetchWithRetry(target: URL, ctx: FetchContext): Promise<RawFetch 
 
 // -------------------------------------------------------------------------- API
 
-/** Extensões de FetchOptions voltadas a testes; a pipeline não precisa informá-las. */
+/** FetchOptions extensions meant for tests; the pipeline does not need to provide them. */
 export interface FetchPageOptions extends FetchOptions {
-  /** Padrão: process.env. */
+  /** Default: process.env. */
   env?: NodeJS.ProcessEnv;
-  /** Padrão: setTimeout real. */
+  /** Default: the real setTimeout. */
   sleep?: (ms: number) => Promise<void>;
-  /** Padrão: Math.random (jitter do backoff). */
+  /** Default: Math.random (backoff jitter). */
   random?: () => number;
-  /** Padrão: Date.now. */
+  /** Default: Date.now. */
   now?: () => number;
-  /** Só para testes: resolvedor de DNS e classificador de IPs resolvidos da política de rede. */
+  /** Tests only: the network policy's DNS resolver and resolved-IP classifier. */
   netHooks?: PolicyHooks;
   /**
-   * Opção estreita (web2md_site_index): aceita só Markdown e text/plain que não pareça HTML. O padrão
-   * continua recusando text/plain. Desliga as URLs alternativas.
+   * Narrow option (web2md_site_index): accepts only Markdown and text/plain that does not look like HTML. The
+   * default still refuses text/plain. Turns off the alternative URLs.
    */
   textOnly?: boolean;
 }
@@ -694,12 +694,12 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
   const cache = opts.cache;
   if (!cacheEnabled(cache)) {
     const raw = await fetchNetwork(url, opts, proxyEnv, policy, now, maxBytes, undefined);
-    if (raw.notModified) throw errors.network(url.href, "resposta 304 inesperada");
+    if (raw.notModified) throw errors.network(url.href, "unexpected 304 response");
     const result = decodeRaw(raw.finalUrl, raw.contentType, raw.body, raw.textOnly, raw.requestedUrl);
     return cache ? { ...result, cache: "bypass" } : result;
   }
 
-  // A política de rede vale antes de qualquer uso do cache: um host bloqueado depois do fetch não é servido.
+  // The network policy applies before any use of the cache: a host blocked after the fetch is not served.
   checkDestination(url, policy);
   const key = cacheKey(url, opts.textOnly ? "text" : opts.htmlOnly ? "html" : opts.preferMarkdown ? "prefer-md" : "");
   const entry = await readCacheEntry(cache.dir, key, maxBytes);
@@ -708,11 +708,11 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
     try {
       finalUrl = new URL(entry.meta.final_url);
     } catch {
-      // entrada inválida: segue para a rede.
+      // invalid entry: go on to the network.
     }
-    // A política de downgrade vale de novo a cada uso: uma entrada que chegou a http:// a partir de https://
-    // (permitida quando foi gravada) não é servida depois que WEB2MD_ALLOW_HTTPS_DOWNGRADE é desligado; a
-    // busca segue para a rede, que recusa o redirect com a mensagem de sempre.
+    // The downgrade policy applies again on every use: an entry that reached http:// from https://
+    // (allowed when it was written) is not served after WEB2MD_ALLOW_HTTPS_DOWNGRADE is turned off; the
+    // fetch goes on to the network, which refuses the redirect with the usual message.
     const downgraded =
       finalUrl !== null && url.protocol === "https:" && finalUrl.protocol === "http:" && !policy.allowHttpsDowngrade;
     if (finalUrl && !downgraded) {
@@ -741,7 +741,7 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
     const requested = raw.requestedUrl ?? m.requested_url;
     return { ...decodeRaw(m.final_url, m.content_type, entry.body, m.text_only === true, requested), cache: "revalidated" };
   }
-  if (raw.notModified) throw errors.network(url.href, "resposta 304 inesperada");
+  if (raw.notModified) throw errors.network(url.href, "unexpected 304 response");
 
   if (parseCacheControl(raw.cacheControl).noStore) {
     if (entry) await deleteCacheEntry(cache.dir, key);
@@ -767,11 +767,11 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
 }
 
 function logCacheError(err: unknown): void {
-  // Falha do cache nunca derruba a conversão; o detalhe fica só no stderr.
-  console.error("[web2md] não foi possível gravar no cache:", err instanceof Error ? err.message : err);
+  // A cache failure never brings down the conversion; the detail stays only in stderr.
+  console.error("[web2md] could not write to the cache:", err instanceof Error ? err.message : err);
 }
 
-/** Contexto das tentativas de uma chamada (dispatcher com a política de rede, proxy, orçamento de tempo). */
+/** Context for the attempts of one call (dispatcher with the network policy, proxy, time budget). */
 function buildContext(
   opts: FetchPageOptions,
   proxyEnv: ProxyEnv,
@@ -780,12 +780,12 @@ function buildContext(
   maxBytes: number,
   validators: Validators | undefined,
 ): FetchContext {
-  // Bloqueio de rede privada: conexões diretas passam por um lookup que valida o IP resolvido.
-  // Com proxy, quem resolve o nome é o proxy (só vale a checagem de nome/IP literal da URL).
+  // Private network blocking: direct connections go through a lookup that validates the resolved IP.
+  // With a proxy, it is the proxy that resolves the name (only the check of the URL's name/literal IP applies).
   const lookup = policy.blockPrivate ? getGuardedLookup(policy) : undefined;
   const dispatcher = getProxyDispatcher(proxyEnv, lookup) ?? (lookup ? getGuardedAgent(lookup) : undefined);
-  // O fetch embutido do Node não aceita com segurança um Dispatcher de outra cópia do undici:
-  // com proxy, usamos o fetch do próprio undici.
+  // Node's built-in fetch does not safely accept a Dispatcher from another copy of undici:
+  // with a proxy, we use undici's own fetch.
   const fetchImpl = opts.fetchImpl ?? (dispatcher ? (undiciFetch as unknown as typeof fetch) : globalThis.fetch);
   const totalMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
   return {
@@ -810,12 +810,12 @@ function isMarkdownType(contentType: string | null): boolean {
   return type === "text/markdown" || type === "text/x-markdown";
 }
 
-/** Bytes do início do corpo examinados por looksLikeMarkdown. */
+/** Bytes from the start of the body examined by looksLikeMarkdown. */
 const MARKDOWN_PROBE_BYTES = 64 * 1024;
 
 /**
- * Sinal mínimo de Markdown num corpo text/plain (variante .md): heading ATX, item de lista, bloco de código
- * cercado, link/imagem inline ou tabela GFM. Texto curto sem nada disso (ex.: "Not Found") não conta.
+ * Minimal sign of Markdown in a text/plain body (.md variant): ATX heading, list item, fenced code
+ * block, inline link/image or GFM table. Short text with none of these (e.g. "Not Found") does not count.
  */
 export function looksLikeMarkdown(body: Buffer): boolean {
   const text = body.subarray(0, MARKDOWN_PROBE_BYTES).toString("utf8");
@@ -828,13 +828,13 @@ export function looksLikeMarkdown(body: Buffer): boolean {
   );
 }
 
-/** Sem ctx.textResource, fetchOnce nunca devolve texto cru; isto só estreita o tipo. */
+/** Without ctx.textResource, fetchOnce never returns raw text; this only narrows the type. */
 function asRaw(result: RawFetch | TextFetch, url: URL): RawFetch {
   if ("kind" in result) throw errors.unsupportedContentType(result.contentType, url.href);
   return result;
 }
 
-/** Busca na rede (com reescrita por domínio e fallback), opcionalmente condicional. */
+/** Network fetch (with per-domain rewriting and fallback), optionally conditional. */
 async function fetchNetwork(
   url: URL,
   opts: FetchPageOptions,
@@ -847,15 +847,15 @@ async function fetchNetwork(
   const ctx = buildContext(opts, proxyEnv, policy, now, maxBytes, validators);
   const { totalMs } = ctx;
 
-  // Só-texto (llms.txt) e só-HTML (seletores) não tentam URLs alternativas: elas trariam Markdown.
+  // Text-only (llms.txt) and HTML-only (selectors) do not try alternative URLs: those would bring Markdown.
   const alternatives = opts.textOnly || opts.htmlOnly ? [] : findAlternatives(url, opts.preferMarkdown === true);
   if (alternatives.length === 0) return asRaw(await fetchWithRetry(url, ctx), url);
-  // As alternativas dividem o orçamento da chamada; só uma falha definitiva cai para a próxima.
+  // The alternatives share the call's budget; only a definitive failure falls back to the next one.
   for (const alt of alternatives) {
     try {
       const result = asRaw(await fetchWithRetry(alt.url, { ...ctx, textOnly: alt.textOnly }), alt.url);
-      // text/plain só vale como variante .md se o corpo parecer Markdown: um "Not Found" ou outro texto
-      // qualquer servido com 200 não pode substituir a página pedida.
+      // text/plain only counts as a .md variant if the body looks like Markdown: a "Not Found" or any other
+      // text served with 200 must not replace the requested page.
       if (alt.textOnly && !result.notModified && !isMarkdownType(result.contentType) && !looksLikeMarkdown(result.body)) {
         continue;
       }
@@ -863,17 +863,17 @@ async function fetchNetwork(
       requested.hash = "";
       return { ...result, requestedUrl: requested.href };
     } catch (err) {
-      // 429 (e demais status já retentados) esgotados não caem para a URL original: é o mesmo host.
+      // An exhausted 429 (or any other status already retried) does not fall back to the original URL: it is the same host.
       if (!isDefinitiveMiss(err)) throw err;
     }
   }
-  // O fallback tem orçamento próprio (totalMs segue como teto por URL).
+  // The fallback has its own budget (totalMs remains the per-URL cap).
   return asRaw(await fetchWithRetry(url, { ...ctx, deadline: now() + totalMs }), url);
 }
 
-// ------------------------------------------------------- recursos de texto (crawl)
+// ------------------------------------------------------- text resources (crawl)
 
-/** Recursos de texto que o crawl precisa ler e que fetchPage recusa de propósito. */
+/** Text resources that the crawl needs to read and that fetchPage refuses on purpose. */
 export type TextResourceKind = "xml" | "robots" | "llms";
 
 interface TextResourceSpec {
@@ -882,11 +882,11 @@ interface TextResourceSpec {
   maxBytes: number;
 }
 
-/** Teto de bytes por recurso: robots.txt até 512 KiB (como no RFC 9309), sitemap até 5 MiB. */
+/** Byte cap per resource: robots.txt up to 512 KiB (as in RFC 9309), sitemap up to 5 MiB. */
 const TEXT_RESOURCES: Record<TextResourceKind, TextResourceSpec> = {
   xml: { accept: "application/xml, text/xml;q=0.9", types: ["application/xml", "text/xml"], maxBytes: 5 * 1024 * 1024 },
   robots: { accept: "text/plain", types: ["text/plain"], maxBytes: 512 * 1024 },
-  // llms.txt: Markdown servido como text/markdown ou text/plain; o corpo é validado por looksLikeLlmsTxt.
+  // llms.txt: Markdown served as text/markdown or text/plain; the body is validated by looksLikeLlmsTxt.
   llms: {
     accept: "text/markdown, text/plain;q=0.9",
     types: ["text/markdown", "text/x-markdown", "text/plain"],
@@ -896,15 +896,15 @@ const TEXT_RESOURCES: Record<TextResourceKind, TextResourceSpec> = {
 
 export interface TextResource {
   finalUrl: string;
-  /** Content-type recebido (vazio se o servidor não informou). */
+  /** Content type received (empty if the server did not provide one). */
   contentType: string;
   text: string;
 }
 
 /**
- * Como fetchPage (mesma política de rede a cada salto, proxy, retry e limites), mas aceita SÓ os tipos de
- * `kind` ("xml": application/xml e text/xml; "robots": text/plain; "llms": text/markdown e text/plain) e devolve o texto cru, sem conversão.
- * Usado apenas pelo crawl (sitemaps e robots.txt); fetchPage continua recusando esses tipos. Sem cache.
+ * Like fetchPage (same network policy at every hop, proxy, retry and limits), but accepts ONLY the types of
+ * `kind` ("xml": application/xml and text/xml; "robots": text/plain; "llms": text/markdown and text/plain) and returns the raw text, without conversion.
+ * Used only by the crawl (sitemaps and robots.txt); fetchPage still refuses these types. No cache.
  */
 export async function fetchTextResource(
   rawUrl: string,
@@ -922,13 +922,13 @@ export async function fetchTextResource(
     undefined,
   );
   const ctx: FetchContext = { ...base, textOnly: false, textResource: TEXT_RESOURCES[kind] };
-  // Sem as regras de reescrita por domínio: elas valem só para páginas.
+  // Without the per-domain rewrite rules: they apply only to pages.
   const result = await fetchWithRetry(url, ctx);
   if (!("kind" in result)) throw errors.unsupportedContentType("", url.href);
   return { finalUrl: result.finalUrl, contentType: result.contentType, text: result.text };
 }
 
-/** Status HTTP e Retry-After (ms) de uma falha HTTP de fetchPage/fetchTextResource; null para outros erros. */
+/** HTTP status and Retry-After (ms) of an HTTP failure from fetchPage/fetchTextResource; null for other errors. */
 export function httpFailureInfo(err: unknown): { status: number; retryAfterMs: number | undefined } | null {
   return err instanceof HttpFailure ? { status: err.status, retryAfterMs: err.retryAfterMs } : null;
 }

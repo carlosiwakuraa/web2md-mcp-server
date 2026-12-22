@@ -1,9 +1,9 @@
 /**
- * Semáforo com fila limitada e cancelamento por AbortSignal.
+ * Semaphore with a bounded queue and cancellation via AbortSignal.
  *
- * `acquire` devolve uma função `release` (idempotente). Com `max` vagas ocupadas a chamada espera na
- * fila (FIFO); com a fila cheia falha na hora (`LimiterError` kind "full"); se o `signal` abortar
- * enquanto espera, a espera é removida e a chamada falha (kind "aborted").
+ * `acquire` returns a `release` function (idempotent). With all `max` slots taken, the call waits in the
+ * queue (FIFO); with the queue full, it fails immediately (`LimiterError` kind "full"); if `signal` aborts
+ * while waiting, the wait is removed and the call fails (kind "aborted").
  */
 export class LimiterError extends Error {
   constructor(
@@ -17,9 +17,9 @@ export class LimiterError extends Error {
 
 export interface Limiter {
   acquire(signal?: AbortSignal): Promise<() => void>;
-  /** Vagas em uso. */
+  /** Slots in use. */
   readonly active: number;
-  /** Chamadas esperando vaga. */
+  /** Calls waiting for a slot. */
   readonly queued: number;
 }
 
@@ -43,7 +43,7 @@ export function createLimiter(max: number, maxQueue: number): Limiter {
       done = true;
       const next = queue.shift();
       if (next) {
-        // A vaga passa direto para o próximo da fila (active não muda).
+        // The slot goes straight to the next one in the queue (active does not change).
         if (next.signal && next.onAbort) next.signal.removeEventListener("abort", next.onAbort);
         next.resolve(makeRelease());
       } else {
@@ -60,13 +60,13 @@ export function createLimiter(max: number, maxQueue: number): Limiter {
       return queue.length;
     },
     acquire(signal?: AbortSignal): Promise<() => void> {
-      if (signal?.aborted) return Promise.reject(new LimiterError("aborted", "Operação cancelada"));
+      if (signal?.aborted) return Promise.reject(new LimiterError("aborted", "Operation cancelled"));
       if (active < capacity) {
         active++;
         return Promise.resolve(makeRelease());
       }
       if (queue.length >= queueCap) {
-        return Promise.reject(new LimiterError("full", "Fila de conversões cheia"));
+        return Promise.reject(new LimiterError("full", "Conversion queue is full"));
       }
       return new Promise<() => void>((resolve, reject) => {
         const waiter: Waiter = { resolve, reject, signal };
@@ -74,7 +74,7 @@ export function createLimiter(max: number, maxQueue: number): Limiter {
           waiter.onAbort = () => {
             const i = queue.indexOf(waiter);
             if (i !== -1) queue.splice(i, 1);
-            reject(new LimiterError("aborted", "Operação cancelada"));
+            reject(new LimiterError("aborted", "Operation cancelled"));
           };
           signal.addEventListener("abort", waiter.onAbort, { once: true });
         }

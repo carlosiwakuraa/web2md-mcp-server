@@ -58,12 +58,12 @@ describe("splitChunks", () => {
   it("cada heading até o próximo heading de qualquer nível; texto antes do primeiro heading é um trecho", () => {
     const md = "Preâmbulo solto.\n\n" + DOC;
     const chunks = splitChunks(md, parseHeadings(md));
-    expect(chunks[0]).toMatchObject({ heading: null, label: "(antes do primeiro heading)", start: 0 });
+    expect(chunks[0]).toMatchObject({ heading: null, label: "(before the first heading)", start: 0 });
     expect(md.slice(chunks[0]!.start, chunks[0]!.end)).toBe("Preâmbulo solto.\n");
     const inst = chunks.find((c) => c.heading?.slug === "instalacao")!;
     expect(md.slice(inst.start, inst.end)).toBe("## Instalação\n\nComo instalar o pacote no seu projeto.\n");
     expect(chunks.map((c) => c.label)).toEqual([
-      "(antes do primeiro heading)",
+      "(before the first heading)",
       "Guia",
       "Instalação",
       "npm",
@@ -147,7 +147,7 @@ describe("página sem headings", () => {
     const out = searchDocument(md, [], { query: "zebra", maxResults: 3, maxChars: 50_000, base: 0, prefix: "" });
     expect(out.matches).toHaveLength(1);
     expect(out.matches[0]).toMatchObject({ slug: null, level: 0, path: [] });
-    expect(out.matches[0]!.heading).toMatch(/^\(trecho \d+\)$/);
+    expect(out.matches[0]!.heading).toMatch(/^\(excerpt \d+\)$/);
     expect(out.text).toContain("O segredo zebra fica aqui.");
   });
 });
@@ -162,7 +162,7 @@ describe("renderResults / searchDocument", () => {
     expect(small.text.length).toBeLessThanOrEqual(600);
     expect(small.matches.length).toBeGreaterThan(0);
     expect(small.matches.length).toBeLessThan(5);
-    expect(small.notice).toContain(`exibidos ${small.matches.length} de 5 resultados`);
+    expect(small.notice).toContain(`showing ${small.matches.length} of 5 results`);
   });
 
   it("primeiro trecho maior que max_chars é cortado numa linha, fechando a cerca de código", () => {
@@ -180,7 +180,7 @@ describe("renderResults / searchDocument", () => {
   it("sem resultado: mensagem com os primeiros headings e aviso sugerindo outline", () => {
     const out = searchDocument(DOC, parseHeadings(DOC), { query: "kubernetes", maxResults: 3, maxChars: 50_000, base: 0, prefix: "" });
     expect(out.matches).toEqual([]);
-    expect(out.text).toContain("Nenhum trecho corresponde à busca.");
+    expect(out.text).toContain("No excerpt matches the search.");
     expect(out.text).toContain("slug: `instalacao`");
     expect(out.notice).toContain('mode="outline"');
   });
@@ -211,7 +211,7 @@ describe("runPipeline: query", () => {
   it("devolve os melhores trechos, com caminho de headings, e matches com offsets do documento completo", async () => {
     const r = await run({ query: "instalação npm" });
     expect(r.text.startsWith("---\nurl: https://exemplo.com/guia.md\n")).toBe(true);
-    expect(r.text).toContain("[Resultado 1 de 3: Instalação > npm — offset");
+    expect(r.text).toContain("[Result 1 of 3: Instalação > npm — offset");
     expect(r.text).not.toContain("WEB2MD_OUTPUT_DIR");
     expect(r.matches!.map((m) => m.slug)).toEqual(["npm", "instalacao", "yarn"]);
     for (const m of r.matches!) {
@@ -230,7 +230,7 @@ describe("runPipeline: query", () => {
   it("max_results limita os trechos", async () => {
     const r = await run({ query: "instalação npm", max_results: 1 });
     expect(r.matches!.map((m) => m.slug)).toEqual(["npm"]);
-    expect(r.text).toContain("[Resultado 1 de 1:");
+    expect(r.text).toContain("[Result 1 of 1:");
   });
 
   it("respeita max_chars", async () => {
@@ -239,13 +239,13 @@ describe("runPipeline: query", () => {
     expect(r.text.length).toBeLessThanOrEqual(1500);
     expect(r.matches!.length).toBeGreaterThan(0);
     expect(r.matches!.length).toBeLessThan(6);
-    expect(r.search_notice).toContain("por causa de max_chars");
+    expect(r.search_notice).toContain("because of max_chars");
   });
 
   it("nenhum resultado não é erro: mensagem e aviso", async () => {
     const r = await run({ query: "kubernetes" });
     expect(r.matches).toEqual([]);
-    expect(r.text).toContain("Nenhum trecho corresponde à busca.");
+    expect(r.text).toContain("No excerpt matches the search.");
     expect(r.search_notice).toContain('mode="outline"');
   });
 
@@ -287,7 +287,7 @@ describe("InputSchema: query/max_results", () => {
       return new Response("# x\n", { status: 200, headers: { "content-type": "text/markdown" } });
     }) as typeof fetch;
     const o = runPipeline(input({ query: "a", mode: "outline" }), { fetchImpl: spy });
-    await expect(o).rejects.toThrow('query não pode ser usada com mode="outline"');
+    await expect(o).rejects.toThrow('query cannot be used with mode="outline"');
     await expect(o).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     await expect(runPipeline(input({ query: "a", start_index: 5 }), { fetchImpl: spy })).rejects.toThrow("start_index > 0");
     expect(fetched).toBe(false);

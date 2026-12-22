@@ -374,7 +374,7 @@ describe("fetchPage através de proxy", () => {
     expect(e).toBeInstanceOf(Web2mdError);
     expect(e.code).toBe("PROXY_ERROR");
     expect(e.message).toContain("407");
-    expect(e.message).toContain("autenticação");
+    expect(e.message).toContain("authentication");
     expect(e.message).toContain(denyUrl);
     expect(e.message).not.toContain("hunter2");
     expect(e.message).not.toContain("admin");
@@ -410,7 +410,7 @@ describe("fetchPage através de proxy", () => {
     );
     const e = err as Web2mdError;
     expect(e.code).toBe("PROXY_ERROR");
-    expect(e.message).toContain("recusou");
+    expect(e.message).toContain("refused");
     expect(e.message).toContain("403");
     expect(connects).toHaveLength(1);
   });

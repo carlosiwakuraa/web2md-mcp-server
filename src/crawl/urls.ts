@@ -1,6 +1,6 @@
-/** Normalização e filtros de URL do crawl. Puro, sem I/O. */
+/** URL normalization and filters for the crawl. Pure, no I/O. */
 
-/** Extensões de arquivo que não são páginas HTML: nunca entram no crawl. */
+/** File extensions that are not HTML pages: they never enter the crawl. */
 const NON_HTML_EXTENSIONS = new Set(
   (
     "png jpg jpeg gif svg webp avif ico bmp tif tiff heic psd " +
@@ -11,7 +11,7 @@ const NON_HTML_EXTENSIONS = new Set(
   ).split(" "),
 );
 
-/** true se o último segmento do caminho termina numa extensão que não é página (imagem, zip, pdf...). */
+/** true if the last path segment ends in an extension that is not a page (image, zip, pdf...). */
 export function hasNonHtmlExtension(pathname: string): boolean {
   const last = pathname.slice(pathname.lastIndexOf("/") + 1);
   const dot = last.lastIndexOf(".");
@@ -20,8 +20,8 @@ export function hasNonHtmlExtension(pathname: string): boolean {
 }
 
 /**
- * Resolve `raw` contra `base` e normaliza para o crawl: só http(s), sem credenciais, sem fragmento.
- * Devolve null para o que não é uma página candidata (mailto:, tel:, javascript:, inválida...).
+ * Resolves `raw` against `base` and normalizes it for the crawl: http(s) only, no credentials, no fragment.
+ * Returns null for anything that is not a candidate page (mailto:, tel:, javascript:, invalid...).
  */
 export function normalizeCrawlUrl(raw: string, base?: string | URL): URL | null {
   let url: URL;
@@ -36,22 +36,22 @@ export function normalizeCrawlUrl(raw: string, base?: string | URL): URL | null 
   return url;
 }
 
-/** Prefixo padrão: o diretório da URL raiz (`/docs/guide/intro` -> `/docs/guide/`; `/docs/` -> `/docs/`). */
+/** Default prefix: the directory of the root URL (`/docs/guide/intro` -> `/docs/guide/`; `/docs/` -> `/docs/`). */
 export function defaultPathPrefix(root: URL): string {
   const path = root.pathname || "/";
   return path.slice(0, path.lastIndexOf("/") + 1) || "/";
 }
 
-/** Prefixo informado pelo usuário: sempre começa com "/" (sem query nem fragmento). */
+/** Prefix provided by the user: always starts with "/" (no query or fragment). */
 export function normalizePathPrefix(raw: string): string {
   const value = raw.trim().replace(/[?#].*$/, "");
   return value.startsWith("/") ? value : `/${value}`;
 }
 
 /**
- * Padrões de exclusão. Com `*` ou `?` é um glob de caminho, casado com o pathname INTEIRO: `*` = qualquer
- * sequência sem "/", `**` = qualquer sequência (inclusive "/"), `?` = um caractere que não é "/".
- * Sem curinga é uma substring procurada em caminho+query.
+ * Exclusion patterns. With `*` or `?` it is a path glob, matched against the WHOLE pathname: `*` = any
+ * sequence without "/", `**` = any sequence (including "/"), `?` = one character that is not "/".
+ * Without a wildcard it is a substring searched for in path+query.
  */
 export function compileExcludes(patterns: readonly string[]): (url: URL) => boolean {
   const matchers = patterns.map((pattern): ((url: URL) => boolean) => {
@@ -85,12 +85,12 @@ function tokenizeGlob(pattern: string): GlobToken[] {
 }
 
 /**
- * Casamento de glob por programação dinâmica, O(padrão x texto): sem backtracking exponencial de RegExp.
- * Usa dois Uint8Array reaproveitados e para assim que nenhum prefixo do texto casa mais.
+ * Glob matching by dynamic programming, O(pattern x text): no exponential RegExp backtracking.
+ * Uses two reused Uint8Arrays and stops as soon as no prefix of the text matches any more.
  */
 function globMatch(tokens: GlobToken[], text: string): boolean {
   const n = text.length;
-  // prev[j] = 1 se os tokens já vistos casam com text[0..j).
+  // prev[j] = 1 if the tokens seen so far match text[0..j).
   let prev = new Uint8Array(n + 1);
   let next = new Uint8Array(n + 1);
   prev[0] = 1;
@@ -116,14 +116,14 @@ function globMatch(tokens: GlobToken[], text: string): boolean {
         any |= v;
       }
     }
-    // Nenhum prefixo do texto casa mais: os próximos tokens também não casam (corte do custo no caso comum).
+    // No prefix of the text matches any more: the next tokens will not match either (cuts the cost in the common case).
     if (!any) return false;
     [prev, next] = [next, prev];
   }
   return prev[n] === 1;
 }
 
-/** Destinos dos links de um documento Markdown (`[x](url)`, `<https://...>`), resolvidos contra `base`. */
+/** Link targets of a Markdown document (`[x](url)`, `<https://...>`), resolved against `base`. */
 export function markdownLinkTargets(markdown: string, base: string): string[] {
   const out: string[] = [];
   const inline = /\]\(\s*<?([^\s)<>]+)>?(?:\s+"[^"]*")?\s*\)/g;

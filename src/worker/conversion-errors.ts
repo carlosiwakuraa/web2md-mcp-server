@@ -1,51 +1,51 @@
 import { Web2mdError, type ErrorCode } from "../errors.js";
 
-/** Erros do isolamento de conversão (worker_threads). */
+/** Errors of the conversion isolation (worker_threads). */
 const code = (c: ErrorCode) => c;
 
-const mb = (bytes: number) => (bytes / (1024 * 1024)).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const mb = (bytes: number) => (bytes / (1024 * 1024)).toLocaleString("en-US", { maximumFractionDigits: 1 });
 
 export const conversionErrors = {
   htmlTooLarge: (bytes: number, limit: number, envName: string) =>
     new Web2mdError(
       code("CONVERSION_LIMIT"),
-      `O HTML da página tem ${mb(bytes)} MB, acima do limite de conversão de ${mb(limit)} MB. ` +
-        `Não foi convertida para proteger o servidor (o limite pode ser ajustado em ${envName}).`,
+      `The page HTML is ${mb(bytes)} MB, above the conversion limit of ${mb(limit)} MB. ` +
+        `It was not converted, to protect the server (the limit can be adjusted in ${envName}).`,
     ),
   tooManyNodes: (limit: number) =>
     new Web2mdError(
       code("CONVERSION_LIMIT"),
-      `A página tem elementos HTML demais (limite de ${limit.toLocaleString("pt-BR")} nós). Não foi convertida para proteger o servidor.`,
+      `The page has too many HTML elements (limit of ${limit.toLocaleString("en-US")} nodes). It was not converted, to protect the server.`,
     ),
   tooDeep: (limit: number) =>
     new Web2mdError(
       code("CONVERSION_LIMIT"),
-      `O HTML da página tem aninhamento excessivo (limite de profundidade ${limit}). Não foi convertida para proteger o servidor.`,
+      `The page HTML has excessive nesting (depth limit ${limit}). It was not converted, to protect the server.`,
     ),
   stackOverflow: () =>
     new Web2mdError(
       code("CONVERSION_LIMIT"),
-      "O HTML da página tem aninhamento profundo demais para converter. Não foi convertida para proteger o servidor.",
+      "The page HTML is nested too deeply to convert. It was not converted, to protect the server.",
     ),
   memory: () =>
     new Web2mdError(
       code("CONVERSION_LIMIT"),
-      "A conversão excedeu o limite de memória e foi interrompida (página grande ou malformada demais).",
+      "The conversion exceeded the memory limit and was interrupted (page too large or too malformed).",
     ),
   timeout: (ms: number) =>
     new Web2mdError(
       code("CONVERSION_TIMEOUT"),
-      `A conversão excedeu ${Math.round(ms / 1000)} s e foi interrompida (página grande ou malformada demais).`,
+      `The conversion exceeded ${Math.round(ms / 1000)} s and was interrupted (page too large or too malformed).`,
     ),
   busy: () =>
     new Web2mdError(
       code("CONVERSION_LIMIT"),
-      "Servidor ocupado: há conversões demais na fila. Tente novamente em instantes.",
+      "Server busy: there are too many conversions in the queue. Try again in a moment.",
     ),
   requestsBusy: () =>
     new Web2mdError(
       code("CONVERSION_LIMIT"),
-      "Servidor ocupado: há requisições demais em andamento. Tente novamente em instantes.",
+      "Server busy: there are too many requests in progress. Try again in a moment.",
     ),
-  aborted: () => new Web2mdError(code("CONVERSION_ABORTED"), "Conversão cancelada (prazo esgotado)."),
+  aborted: () => new Web2mdError(code("CONVERSION_ABORTED"), "Conversion cancelled (deadline exceeded)."),
 };

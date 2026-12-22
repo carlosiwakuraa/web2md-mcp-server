@@ -297,7 +297,7 @@ describe("redirect https -> http", () => {
     const { calls, fetchImpl } = recorder([() => redirect("http://example.com/x"), ok]);
     const e = await failure(fetchPage("https://example.com/", { fetchImpl, env: {} }));
     expect(e.code).toBe("NETWORK_ERROR");
-    expect(e.message).toContain("https:// para http://");
+    expect(e.message).toContain("https:// to http://");
     expect(e.message).toContain("WEB2MD_ALLOW_HTTPS_DOWNGRADE=1");
     expect(calls).toEqual(["https://example.com/"]);
   });
@@ -325,10 +325,10 @@ describe("redirect https -> http", () => {
     const loop = recorder([() => redirect("/loop")]);
     const e = await failure(fetchPage("https://example.com/", { fetchImpl: loop.fetchImpl, env: {} }));
     expect(e.code).toBe("NETWORK_ERROR");
-    expect(e.message).toContain("redirecionamentos");
+    expect(e.message).toContain("redirects");
     const ftp = recorder([() => redirect("ftp://example.com/x")]);
     const e2 = await failure(fetchPage("https://example.com/", { fetchImpl: ftp.fetchImpl, env: {} }));
-    expect(e2.message).toContain("esquema");
+    expect(e2.message).toContain("scheme");
   });
 });
 
@@ -569,14 +569,14 @@ describe("limite e detecção de charset em corpos grandes", () => {
 
   it("padrão de 10 MiB: corpo maior é descartado com o limite na mensagem", async () => {
     const e = await failure(fetchPage("https://example.com/", { fetchImpl: respond(bigBody(11 * 1024 * 1024)), env: {} }));
-    expect(e.message).toContain("limite de 10 MB");
+    expect(e.message).toContain("limit of 10 MB");
   });
 
   it("WEB2MD_MAX_BODY_MB ajusta o limite (1–50) e a mensagem", async () => {
     const e = await failure(
       fetchPage("https://example.com/", { fetchImpl: respond(bigBody(2 * 1024 * 1024)), env: { WEB2MD_MAX_BODY_MB: "1" } }),
     );
-    expect(e.message).toContain("limite de 1 MB");
+    expect(e.message).toContain("limit of 1 MB");
     const r = await fetchPage("https://example.com/", {
       fetchImpl: respond(bigBody(12 * 1024 * 1024)),
       env: { WEB2MD_MAX_BODY_MB: "15" },
@@ -603,7 +603,7 @@ describe("limite de tamanho da URL", () => {
   it("schema de URL única rejeita com mensagem clara", () => {
     const r = InputSchema.safeParse({ url: long });
     expect(r.success).toBe(false);
-    expect(JSON.stringify(r.error?.issues)).toContain(`limite de ${MAX_URL_LENGTH} caracteres`);
+    expect(JSON.stringify(r.error?.issues)).toContain(`limit of ${MAX_URL_LENGTH} characters`);
     expect(InputSchema.safeParse({ url: `https://example.com/${"a".repeat(100)}` }).success).toBe(true);
     const exact = `https://example.com/${"a".repeat(MAX_URL_LENGTH - "https://example.com/".length)}`;
     expect(exact).toHaveLength(MAX_URL_LENGTH);
@@ -613,7 +613,7 @@ describe("limite de tamanho da URL", () => {
   it("schema do lote rejeita URL longa", () => {
     const r = BatchInputSchema.safeParse({ urls: ["https://example.com/", long] });
     expect(r.success).toBe(false);
-    expect(JSON.stringify(r.error?.issues)).toContain(`limite de ${MAX_URL_LENGTH} caracteres`);
+    expect(JSON.stringify(r.error?.issues)).toContain(`limit of ${MAX_URL_LENGTH} characters`);
   });
 
   it("URL gigante não é ecoada por inteiro nas mensagens de erro do fetch", async () => {
@@ -633,7 +633,7 @@ describe("Retry-After na mensagem", () => {
 
   it("valores absurdos viram texto legível", async () => {
     const huge = await retryMsg("1" + "0".repeat(30));
-    expect(huge).toContain("mais de 24 h");
+    expect(huge).toContain("more than 24 h");
     expect(huge).not.toMatch(/Infinity|e\+\d+/);
     expect(await retryMsg("7200")).toContain("2 h");
     expect(await retryMsg("120")).toContain("120 s");
@@ -641,6 +641,6 @@ describe("Retry-After na mensagem", () => {
 
   it("valores não numéricos são ignorados (sem aviso)", async () => {
     const msg = await retryMsg("Infinity");
-    expect(msg).not.toContain("aguardar");
+    expect(msg).not.toContain("asked to wait");
   });
 });

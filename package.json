@@ -32,6 +32,7 @@
     "dist",
     "!dist/**/*.map",
     "README.md",
+    "README.pt-BR.md",
     "CHANGELOG.md",
     "LICENSE"
   ],

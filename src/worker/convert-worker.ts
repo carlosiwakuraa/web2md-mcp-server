@@ -1,6 +1,6 @@
 /**
- * Ponto de entrada do worker_thread de conversão. Uma tarefa por vez: recebe um ConvertRequest,
- * responde com ConvertOutput ou com um erro serializado. Nunca escreve em stdout.
+ * Entry point of the conversion worker_thread. One task at a time: receives a ConvertRequest,
+ * responds with ConvertOutput or with a serialized error. Never writes to stdout.
  */
 import { parentPort } from "node:worker_threads";
 import { Web2mdError } from "../errors.js";

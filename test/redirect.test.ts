@@ -70,7 +70,7 @@ describe("redirects seguidos manualmente (comportamento real)", () => {
   it("loop de redirects falha com erro descritivo e não trava", async () => {
     await expect(fetchPage(`${base}/loop`, { timeoutMs: 5000 })).rejects.toMatchObject({
       code: "NETWORK_ERROR",
-      message: expect.stringMatching(/redirecion/i),
+      message: expect.stringMatching(/redirects/i),
     });
   });
 

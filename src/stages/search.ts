@@ -1,38 +1,38 @@
 /**
- * Busca dentro da página (parâmetro `query`): divide o Markdown convertido em trechos pequenos e
- * ranqueia os trechos com BM25, comparando sem caixa e sem acento.
+ * Search within the page (`query` parameter): splits the converted Markdown into small excerpts and
+ * ranks them with BM25, ignoring case and accents when comparing.
  *
- * Trechos: cada heading até o PRÓXIMO heading de qualquer nível (para ficarem pequenos; diferente da
- * seção de `section`, que inclui as subseções), mais o texto antes do primeiro heading. Página sem
- * headings: blocos de parágrafos de tamanho limitado, sem quebrar blocos de código cercados.
+ * Excerpts: each heading up to the NEXT heading of any level (to keep them small; unlike the
+ * `section` section, which includes the subsections), plus the text before the first heading. Page without
+ * headings: paragraph blocks of limited size, without breaking fenced code blocks.
  *
- * Todos os offsets são índices de string (UTF-16) no texto em que os headings foram parseados (o corpo);
- * quem chama desloca para o documento completo, como no outline.
+ * All offsets are string indices (UTF-16) in the text the headings were parsed from (the body);
+ * the caller shifts them to the full document, as in the outline.
  */
 import { isJsWhitespace } from "../text-util.js";
 import { foldText, plainText, type HeadingInfo } from "./outline.js";
 import { nextFenceState, type FenceState } from "./postprocess.js";
 
-/** Parâmetros do BM25. */
+/** BM25 parameters. */
 export const BM25_K1 = 1.2;
 export const BM25_B = 0.75;
-/** Peso de uma ocorrência no texto do próprio heading (somado à frequência do corpo). */
+/** Weight of an occurrence in the text of the heading itself (added to the body frequency). */
 export const HEADING_BOOST = 3;
-/** Peso de uma ocorrência no texto de um heading ancestral (caminho). */
+/** Weight of an occurrence in the text of an ancestor heading (path). */
 export const PATH_BOOST = 1;
-/** Tamanho-alvo dos blocos de parágrafos em páginas sem headings. */
+/** Target size of the paragraph blocks on pages without headings. */
 export const PARAGRAPH_CHUNK_CHARS = 1500;
 export const DEFAULT_MAX_RESULTS = 3;
 export const MAX_MAX_RESULTS = 10;
-/** Mensagens das combinações inválidas (usadas no schema e no pipeline). */
+/** Messages for the invalid combinations (used in the schema and in the pipeline). */
 export const QUERY_WITH_OUTLINE_MESSAGE =
-  'query não pode ser usada com mode="outline": use um ou outro (o outline lista os headings; query devolve os trechos mais relevantes).';
+  'query cannot be used with mode="outline": use one or the other (the outline lists the headings; query returns the most relevant excerpts).';
 export const QUERY_WITH_START_INDEX_MESSAGE =
-  "query não pode ser usada com start_index > 0: a resposta da busca não é paginada. Use max_chars/max_results ou leia um resultado com section.";
-/** Separador entre o caminho de headings exibido. */
+  "query cannot be used with start_index > 0: the search response is not paginated. Use max_chars/max_results or read a result with section.";
+/** Separator between the headings of the displayed path. */
 export const PATH_SEPARATOR = " > ";
 
-/** Stopwords mínimas (pt e en), já sem acento. */
+/** Minimal stopwords (pt and en), already without accents. */
 const STOPWORDS = new Set(
   (
     "a o as os um uma uns umas de do da dos das no na nos nas em por para pra com sem e ou que se ao aos " +
@@ -42,7 +42,7 @@ const STOPWORDS = new Set(
   ).split(" "),
 );
 
-/** Tokens (palavras e números) sem caixa e sem acento, sem stopwords e sem letras soltas. */
+/** Tokens (words and numbers) without case or accents, without stopwords and without single letters. */
 export function tokenize(text: string): string[] {
   const out: string[] = [];
   for (const m of foldText(text).matchAll(/[\p{L}\p{N}]+/gu)) {
@@ -55,11 +55,11 @@ export function tokenize(text: string): string[] {
 }
 
 export interface SearchChunk {
-  /** Heading que abre o trecho, ou null (texto antes do primeiro heading ou bloco de parágrafos). */
+  /** Heading that opens the excerpt, or null (text before the first heading or a paragraph block). */
   heading: HeadingInfo | null;
-  /** Texto exibido do heading (para trechos sem heading, um rótulo entre parênteses). */
+  /** Displayed heading text (for excerpts without a heading, a label in parentheses). */
   label: string;
-  /** Caminho de headings, do mais externo ao próprio heading. */
+  /** Heading path, from the outermost to the heading itself. */
   path: string[];
   start: number;
   end: number;
@@ -69,7 +69,7 @@ export interface RankedChunk extends SearchChunk {
   score: number;
 }
 
-/** Fim sem o whitespace final (mantém um "\n" se havia), como em parseHeadings. */
+/** End without the trailing whitespace (keeps one "\n" if there was one), as in parseHeadings. */
 function trimEnd(md: string, start: number, limit: number): number {
   let e = limit;
   while (e > start && isJsWhitespace(md.charCodeAt(e - 1))) e--;
@@ -77,8 +77,8 @@ function trimEnd(md: string, start: number, limit: number): number {
 }
 
 /**
- * Caminho de headings (ancestrais + o próprio) de cada heading, pela pilha de níveis. Um H1 único (o título
- * da página) não entra no caminho das outras seções: "Instalação > npm", não "Guia > Instalação > npm".
+ * Heading path (ancestors + itself) of each heading, using the level stack. A single H1 (the page
+ * title) is left out of the path of the other sections: "Installation > npm", not "Guide > Installation > npm".
  */
 export function headingPaths(headings: HeadingInfo[]): string[][] {
   const h1s = headings.filter((h) => h.level === 1);
@@ -88,16 +88,16 @@ export function headingPaths(headings: HeadingInfo[]): string[][] {
     while (stack.length > 0 && stack[stack.length - 1]!.level >= h.level) stack.pop();
     stack.push(h);
     const shown = h === title ? stack : stack.filter((s) => s !== title);
-    return shown.map((s) => s.text || "(sem texto)");
+    return shown.map((s) => s.text || "(no text)");
   });
 }
 
 /**
- * Blocos de parágrafos de [start, end) com até ~`target` caracteres cada. Um bloco de código cercado nunca é
- * quebrado (pode passar do alvo); o corte só acontece em linha em branco fora de cercas.
+ * Paragraph blocks of [start, end) with up to ~`target` characters each. A fenced code block is never
+ * broken (it may exceed the target); cuts only happen at a blank line outside fences.
  */
 export function paragraphChunks(md: string, start = 0, end = md.length, target = PARAGRAPH_CHUNK_CHARS): Array<[number, number]> {
-  // Limites possíveis: início de cada parágrafo (linha não vazia depois de linha vazia, fora de cerca).
+  // Possible boundaries: start of each paragraph (non-empty line after an empty line, outside a fence).
   const blocks: Array<[number, number]> = [];
   let fence: FenceState | null = null;
   let blockStart = -1;
@@ -138,8 +138,8 @@ export function paragraphChunks(md: string, start = 0, end = md.length, target =
 }
 
 /**
- * Divide `md` em trechos de busca. Com `within` (seção de `section`), só os headings dessa seção entram
- * (o caminho continua incluindo os ancestrais dela) e o texto antes do primeiro heading não existe.
+ * Splits `md` into search excerpts. With `within` (the `section` section), only that section's headings are
+ * included (the path still includes its ancestors) and the text before the first heading does not exist.
  */
 export function splitChunks(md: string, headings: HeadingInfo[], within?: HeadingInfo): SearchChunk[] {
   const lo = within ? within.start : 0;
@@ -148,7 +148,7 @@ export function splitChunks(md: string, headings: HeadingInfo[], within?: Headin
     let n = 0;
     return paragraphChunks(md, lo, hi).map(([start, end]) => ({
       heading: null,
-      label: `(trecho ${++n})`,
+      label: `(excerpt ${++n})`,
       path: [],
       start,
       end,
@@ -159,22 +159,22 @@ export function splitChunks(md: string, headings: HeadingInfo[], within?: Headin
   const first = headings[0]!;
   if (!within && first.start > 0) {
     const end = trimEnd(md, 0, first.start);
-    if (md.slice(0, end).trim() !== "") chunks.push({ heading: null, label: "(antes do primeiro heading)", path: [], start: 0, end });
+    if (md.slice(0, end).trim() !== "") chunks.push({ heading: null, label: "(before the first heading)", path: [], start: 0, end });
   }
   for (let i = 0; i < headings.length; i++) {
     const h = headings[i]!;
     if (h.start < lo || h.start >= hi) continue;
     const next = headings[i + 1];
     const limit = Math.min(hi, next ? next.start : md.length);
-    chunks.push({ heading: h, label: h.text || "(sem texto)", path: paths[i]!, start: h.start, end: trimEnd(md, h.start, limit) });
+    chunks.push({ heading: h, label: h.text || "(no text)", path: paths[i]!, start: h.start, end: trimEnd(md, h.start, limit) });
   }
   return chunks;
 }
 
 /**
- * Ranqueia os trechos com BM25 (variante BM25F simplificada): a frequência de cada termo é a do corpo
- * do trecho somada a HEADING_BOOST vezes a do texto do heading e PATH_BOOST vezes a dos ancestrais.
- * Devolve só os trechos com score > 0, do mais relevante ao menos (empate: ordem do documento).
+ * Ranks the excerpts with BM25 (simplified BM25F variant): the frequency of each term is that of the
+ * excerpt body plus HEADING_BOOST times that of the heading text and PATH_BOOST times that of the ancestors.
+ * Returns only the excerpts with score > 0, from most to least relevant (tie: document order).
  */
 export function rankChunks(md: string, chunks: SearchChunk[], query: string): RankedChunk[] {
   const terms = [...new Set(tokenize(query))];
@@ -218,7 +218,7 @@ export function rankChunks(md: string, chunks: SearchChunk[], query: string): Ra
   return ranked.map(({ order: _order, ...r }) => r);
 }
 
-/** Corta `text` em até `max` caracteres numa quebra de linha, fechando uma cerca de código que fique aberta. */
+/** Cuts `text` to at most `max` characters at a line break, closing a code fence left open. */
 function cutAtLine(text: string, max: number): string {
   if (text.length <= max) return text;
   let out = "";
@@ -226,7 +226,7 @@ function cutAtLine(text: string, max: number): string {
   for (const line of text.split("\n")) {
     const after: FenceState | null = nextFenceState(line, fence);
     const candidate = out ? `${out}\n${line}` : line;
-    // Reserva espaço para fechar a cerca que ficar aberta depois desta linha.
+    // Reserves room to close the fence left open after this line.
     const closer = after ? `\n${after.char.repeat(after.len)}` : "";
     if (candidate.length + closer.length > max) break;
     out = candidate;
@@ -238,26 +238,26 @@ function cutAtLine(text: string, max: number): string {
 }
 
 export interface RenderedSearch {
-  /** Texto (vai dentro do envelope de conteúdo não confiável). */
+  /** Text (goes inside the untrusted content envelope). */
   text: string;
-  /** Quantos resultados couberam. */
+  /** How many results fit. */
   shown: number;
-  /** true se o único resultado exibido foi cortado para caber em max_chars. */
+  /** true if the only result shown was cut to fit in max_chars. */
   firstTruncated: boolean;
 }
 
-/** Linha que precede cada resultado: posição, caminho de headings e offsets no documento completo. */
+/** Line that precedes each result: position, heading path and offsets in the full document. */
 export function resultHeader(i: number, total: number, r: RankedChunk, base: number): string {
   const path = r.path.length > 0 ? r.path.join(PATH_SEPARATOR) : r.label;
-  return `[Resultado ${i} de ${total}: ${path} — offset ${r.start + base}–${r.end + base}]`;
+  return `[Result ${i} of ${total}: ${path} — offset ${r.start + base}–${r.end + base}]`;
 }
 
 const RESULT_SEPARATOR = "\n\n---\n\n";
 
 /**
- * Monta o texto da resposta: `prefix` (frontmatter) e os resultados, em ordem, enquanto couberem em
- * `maxChars`. Se nem o primeiro couber, ele é cortado numa quebra de linha (e o frontmatter descartado
- * se for preciso) para a resposta nunca vir vazia.
+ * Builds the response text: `prefix` (frontmatter) and the results, in order, as long as they fit in
+ * `maxChars`. If not even the first one fits, it is cut at a line break (and the frontmatter is dropped
+ * if necessary) so that the response is never empty.
  */
 export function renderResults(md: string, results: RankedChunk[], base: number, prefix: string, maxChars: number): RenderedSearch {
   const parts = results.map((r, i) => `${resultHeader(i + 1, results.length, r, base)}\n\n${md.slice(r.start, r.end).replace(/\n+$/, "")}`);
@@ -270,7 +270,7 @@ export function renderResults(md: string, results: RankedChunk[], base: number, 
     shown++;
   }
   if (shown > 0 || parts.length === 0) return { text, shown, firstTruncated: false };
-  // Nem o primeiro coube: corta-o (sem frontmatter se o frontmatter ocupar mais da metade do orçamento).
+  // Not even the first one fit: cut it (without frontmatter if the frontmatter takes more than half of the budget).
   const keepPrefix = prefix.length <= maxChars / 2;
   const head = keepPrefix ? prefix : "";
   const first = parts[0]!;
@@ -281,14 +281,14 @@ export function renderResults(md: string, results: RankedChunk[], base: number, 
   return { text: (head + header + body).slice(0, maxChars), shown: 1, firstTruncated: true };
 }
 
-// ------------------------------------------------------------ busca completa
+// -------------------------------------------------------------- full search
 
-/** Trecho devolvido no structuredContent (offsets no documento completo, com frontmatter). */
+/** Excerpt returned in structuredContent (offsets in the full document, with frontmatter). */
 export interface SearchMatch {
-  /** Slug do heading (use em section), ou null para trechos sem heading. */
+  /** Heading slug (use it in section), or null for excerpts without a heading. */
   slug: string | null;
   heading: string;
-  /** Nível do heading (1–6), ou 0 para trechos sem heading. */
+  /** Heading level (1–6), or 0 for excerpts without a heading. */
   level: number;
   path: string[];
   score: number;
@@ -298,9 +298,9 @@ export interface SearchMatch {
 }
 
 export interface SearchOutcome {
-  /** Texto para dentro do envelope de conteúdo não confiável. */
+  /** Text to go inside the untrusted content envelope. */
   text: string;
-  /** Aviso do servidor (fora do envelope), ou undefined. */
+  /** Server notice (outside the envelope), or undefined. */
   notice?: string;
   matches: SearchMatch[];
 }
@@ -309,20 +309,20 @@ export interface SearchParams {
   query: string;
   maxResults: number;
   maxChars: number;
-  /** Deslocamento do corpo no documento completo (tamanho do frontmatter + aviso). */
+  /** Offset of the body in the full document (size of the frontmatter + notice). */
   base: number;
-  /** Texto antes dos resultados (frontmatter), contado em maxChars. */
+  /** Text before the results (frontmatter), counted in maxChars. */
   prefix: string;
-  /** Restringe a busca a esta seção (parâmetro section). */
+  /** Restricts the search to this section (section parameter). */
   within?: HeadingInfo;
 }
 
-/** Quantos headings a resposta sem resultados lista. */
+/** How many headings the no-results response lists. */
 export const NO_RESULT_HEADINGS = 10;
 
-/** Aviso (fora do envelope) quando nenhum trecho tem score > 0. */
+/** Notice (outside the envelope) when no excerpt has score > 0. */
 export function noResultsNotice(): string {
-  return '[Busca sem resultados: nenhum trecho contém os termos da query. Use mode="outline" para ver o índice completo e depois section="<slug>", ou reformule a query com outros termos]';
+  return '[No search results: no excerpt contains the query terms. Use mode="outline" to see the full outline and then section="<slug>", or rephrase the query with other terms]';
 }
 
 function toMatch(r: RankedChunk, base: number): SearchMatch {
@@ -338,7 +338,7 @@ function toMatch(r: RankedChunk, base: number): SearchMatch {
   };
 }
 
-/** Busca `query` em `md` (o corpo) e monta o texto e os matches da resposta. */
+/** Searches for `query` in `md` (the body) and builds the text and the matches of the response. */
 export function searchDocument(md: string, headings: HeadingInfo[], p: SearchParams): SearchOutcome {
   const ranked = rankChunks(md, splitChunks(md, headings, p.within), p.query).slice(0, p.maxResults);
   if (ranked.length === 0) {
@@ -346,10 +346,10 @@ export function searchDocument(md: string, headings: HeadingInfo[], p: SearchPar
       0,
       NO_RESULT_HEADINGS,
     );
-    const lines = listed.map((h) => `- ${h.text || "(sem texto)"} (h${h.level}) — slug: \`${h.slug}\``);
+    const lines = listed.map((h) => `- ${h.text || "(no text)"} (h${h.level}) — slug: \`${h.slug}\``);
     const body =
-      "Nenhum trecho corresponde à busca.\n\n" +
-      (lines.length > 0 ? `Primeiros headings:\n\n${lines.join("\n")}\n` : "O documento não tem headings.\n");
+      "No excerpt matches the search.\n\n" +
+      (lines.length > 0 ? `First headings:\n\n${lines.join("\n")}\n` : "The document has no headings.\n");
     let text = p.prefix + body;
     if (text.length > p.maxChars) text = cutAtLine(p.prefix.length <= p.maxChars / 2 ? text : body, p.maxChars);
     return { text, notice: noResultsNotice(), matches: [] };
@@ -358,10 +358,10 @@ export function searchDocument(md: string, headings: HeadingInfo[], p: SearchPar
   let notice: string | undefined;
   if (out.firstTruncated) {
     const r = ranked[0]!;
-    const how = r.heading ? `section="${r.heading.slug}" (com paginação)` : `start_index=${r.start + p.base}`;
-    notice = `[Busca: o resultado 1 foi cortado para caber em max_chars. Aumente max_chars ou leia o trecho inteiro com ${how}]`;
+    const how = r.heading ? `section="${r.heading.slug}" (with pagination)` : `start_index=${r.start + p.base}`;
+    notice = `[Search: result 1 was cut to fit in max_chars. Increase max_chars or read the whole excerpt with ${how}]`;
   } else if (out.shown < ranked.length) {
-    notice = `[Busca: exibidos ${out.shown} de ${ranked.length} resultados por causa de max_chars. Aumente max_chars ou reduza max_results]`;
+    notice = `[Search: showing ${out.shown} of ${ranked.length} results because of max_chars. Increase max_chars or reduce max_results]`;
   }
   return { text: out.text, notice, matches: ranked.slice(0, out.shown).map((r) => toMatch(r, p.base)) };
 }

@@ -45,7 +45,7 @@ describe("mensagens de erro não vazam credenciais", () => {
 
   it.each(messages.map((m, i) => [i, m] as const))("mensagem %i", (_i, m) => {
     expect(m).not.toContain("S3gr3d0");
-    expect(m).not.toContain("user:");
+    expect(m.replace("http://user:password@host:port", "")).not.toContain("user:");
     expect(m).not.toContain("ABC123");
     expect(m).toContain("exemplo.com/p?token=***&q=1");
   });

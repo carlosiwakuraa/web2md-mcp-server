@@ -1,9 +1,9 @@
 /**
- * Valor efetivo de uma variável de ambiente, ou undefined.
+ * Effective value of an environment variable, or undefined.
  *
- * Retorna undefined para ausente, vazio, só espaços e para placeholder não
- * resolvido (`${user_config.xxx}`): quando um campo opcional do manifest .mcpb
- * fica em branco, alguns hosts repassam o literal em vez de uma string vazia.
+ * Returns undefined when it is missing, empty, whitespace-only or an unresolved
+ * placeholder (`${user_config.xxx}`): when an optional field of the .mcpb manifest
+ * is left blank, some hosts pass the literal through instead of an empty string.
  */
 export function effectiveEnv(value: string | undefined): string | undefined {
   const trimmed = value?.trim();

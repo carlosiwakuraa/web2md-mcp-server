@@ -158,7 +158,7 @@ describe("fetchPage com preferMarkdown", () => {
       }),
       "NETWORK_ERROR",
     );
-    expect(err.message).toContain("política de rede");
+    expect(err.message).toContain("network policy");
     expect(r.urls()).toEqual(["https://ex.com/docs/x.md"]);
   });
 

@@ -4,16 +4,16 @@ import { errors } from "../errors.js";
 import { JS_MIN_SCRIPTS, JS_MIN_TEXT_CHARS } from "../constants.js";
 import type { ExtractResult, Mode, PageMeta } from "../types.js";
 
-/** Abaixo disto, <main>/<article> é considerado "pouco texto" e a cadeia continua. */
+/** Below this, <main>/<article> is considered "little text" and the chain continues. */
 const MIN_CANDIDATE_CHARS = 100;
 
 /**
- * Fração mínima do texto corrido (fora de links) do body que o Readability precisa reter para
- * ser aceito; abaixo disso a extração é considerada com perda e usa-se o body.
+ * Minimum fraction of the body's running text (outside links) that Readability must retain to
+ * be accepted; below that the extraction is considered lossy and the body is used.
  */
 const MIN_READABILITY_RETENTION = 0.9;
 
-/** Avisos de conteúdo: nunca removidos por removeChrome (a conversão os transforma em `> [!NOTE]`). */
+/** Content notices: never removed by removeChrome (the conversion turns them into `> [!NOTE]`). */
 const NOTICE_SELECTOR = [
   "aside.note",
   "aside.callout",
@@ -31,9 +31,9 @@ const NOTICE_SELECTOR = [
 
 // ------------------------------------------------------------------ parse
 
-/** Parseia HTML com jsdom SEM executar scripts nem carregar recursos. */
+/** Parses HTML with jsdom WITHOUT running scripts or loading resources. */
 export function parseHtml(html: string, url: string): Document {
-  // VirtualConsole sem sendTo: silencia erros de CSS etc. (stdout/stderr são do protocolo MCP).
+  // VirtualConsole without sendTo: silences CSS errors etc. (stdout/stderr belong to the MCP protocol).
   const virtualConsole = new VirtualConsole();
   const dom = new JSDOM(html, { url, contentType: "text/html", virtualConsole });
   return dom.window.document;
@@ -55,7 +55,7 @@ function resolveOrUndefined(raw: string | undefined, base: string): string | und
   }
 }
 
-/** Lê title/description/lang/canonical/<base href>. Chamar ANTES de cleanDom. */
+/** Reads title/description/lang/canonical/<base href>. Call BEFORE cleanDom. */
 export function extractMeta(doc: Document, finalUrl: string): PageMeta {
   const titleText = doc.querySelector("head > title, title")?.textContent?.replace(/\s+/g, " ").trim();
   const title = titleText || attr(doc, 'meta[property="og:title" i]', "content");
@@ -77,7 +77,7 @@ export function extractMeta(doc: Document, finalUrl: string): PageMeta {
   return meta;
 }
 
-// -------------------------------------------------------------- utilidades
+// -------------------------------------------------------------- utilities
 
 function textLength(el: Element): number {
   return (el.textContent ?? "").replace(/\s+/g, " ").trim().length;
@@ -85,12 +85,12 @@ function textLength(el: Element): number {
 
 const MEDIA_SELECTOR = "img, picture, video, audio, iframe, math";
 
-/** Conta `<script>` do documento. Chamar ANTES de cleanDom (que os remove). */
+/** Counts the document's `<script>` elements. Call BEFORE cleanDom (which removes them). */
 export function countScripts(doc: Document): number {
   return doc.querySelectorAll("script").length;
 }
 
-/** Candidato de maior texto entre os que casam com `selector` dentro de `doc`. */
+/** Candidate with the most text among those matching `selector` inside `doc`. */
 function largest(doc: Document, selector: string): Element | null {
   let best: Element | null = null;
   let bestLen = -1;
@@ -105,14 +105,14 @@ function largest(doc: Document, selector: string): Element | null {
 }
 
 /**
- * Remove nav/header/footer/aside de dentro de `root`, preservando:
- *  - avisos de conteúdo (NOTICE_SELECTOR) e o que está dentro deles;
- *  - elementos dentro de blockquote/figure/table (não são chrome de página);
- *  - `header` com título (h1–h6) dentro de article/section (cabeçalho do artigo).
+ * Removes nav/header/footer/aside from inside `root`, preserving:
+ *  - content notices (NOTICE_SELECTOR) and whatever is inside them;
+ *  - elements inside blockquote/figure/table (they are not page chrome);
+ *  - a `header` with a heading (h1–h6) inside article/section (the article's header).
  */
 function removeChrome(root: Element): void {
   for (const el of Array.from(root.querySelectorAll("nav, header, footer, aside"))) {
-    if (!root.contains(el)) continue; // removido junto com um ancestral
+    if (!root.contains(el)) continue; // removed along with an ancestor
     if (el.closest(NOTICE_SELECTOR)) continue;
     const inner = el.parentElement?.closest("blockquote, figure, table");
     if (inner && root.contains(inner)) continue;
@@ -125,7 +125,7 @@ function removeChrome(root: Element): void {
   }
 }
 
-/** Texto fora de links: o que sobra do body quando se tira a navegação (listas de links, menus). */
+/** Text outside links: what is left of the body once navigation (link lists, menus) is taken out. */
 function proseLength(el: Element): number {
   let len = textLength(el);
   for (const a of Array.from(el.querySelectorAll("a"))) len -= textLength(a);
@@ -147,7 +147,7 @@ function tryReadability(doc: Document): Element | null {
 
 // ----------------------------------------------------------------- extract
 
-/** Etapa 4. mode=full devolve <body>; mode=article usa main > article > [role=main] > Readability. */
+/** Step 4. mode=full returns <body>; mode=article uses main > article > [role=main] > Readability. */
 export function extractMain(doc: Document, mode: Mode): ExtractResult {
   if (mode === "full") return { root: doc.body, strategy: "body" };
 
@@ -174,8 +174,8 @@ export function extractMain(doc: Document, mode: Mode): ExtractResult {
     removeChrome(readable);
     const len = textLength(readable);
     if (len >= MIN_CANDIDATE_CHARS && len > weakLen) {
-      // O Readability pode descartar seções inteiras de documentos longos. Se ele reteve pouco
-      // do texto corrido do body, perder conteúdo é pior que manter algum chrome: cai para o body.
+      // Readability may discard entire sections of long documents. If it retained little
+      // of the body's running text, losing content is worse than keeping some chrome: fall back to the body.
       removeChrome(doc.body);
       const bodyProse = proseLength(doc.body);
       if (proseLength(readable) >= bodyProse * MIN_READABILITY_RETENTION) {
@@ -184,10 +184,10 @@ export function extractMain(doc: Document, mode: Mode): ExtractResult {
     }
   }
 
-  // Readability falhou (ou não melhorou): melhor entre o candidato fraco e o body.
+  // Readability failed (or did not improve): the better of the weak candidate and the body.
   if (weak) {
     removeChrome(doc.body);
-    // Landmark semântico curto ainda vence o body se carrega parte relevante do texto.
+    // A short semantic landmark still beats the body if it carries a relevant part of the text.
     if (textLength(doc.body) > weakLen && weakLen * 4 < textLength(doc.body)) return { root: doc.body, strategy: "body" };
     return { root: weak.el, strategy: weak.strategy };
   }
@@ -198,10 +198,10 @@ export function extractMain(doc: Document, mode: Mode): ExtractResult {
 // ------------------------------------------------------------------ assert
 
 /**
- * Lança Web2mdError EMPTY_CONTENT ou JS_REQUIRED quando o conteúdo é inutilizável.
+ * Throws Web2mdError EMPTY_CONTENT or JS_REQUIRED when the content is unusable.
  *
- * `scriptCount`: número de `<script>` do documento ORIGINAL (use `countScripts(doc)` antes de
- * `cleanDom`). Se omitido, conta os `<script>` ainda presentes em `doc`.
+ * `scriptCount`: number of `<script>` elements in the ORIGINAL document (use `countScripts(doc)` before
+ * `cleanDom`). If omitted, counts the `<script>` elements still present in `doc`.
  */
 export function assertUsableContent(
   doc: Document,
@@ -214,8 +214,8 @@ export function assertUsableContent(
   const hasMedia = root.querySelector(MEDIA_SELECTOR) !== null;
   if (rootLen >= JS_MIN_TEXT_CHARS) return;
 
-  // mode=article com extração minúscula, mas o body inteiro tem muito mais texto:
-  // o problema é a extração, não JS — sugerir mode="full".
+  // mode=article with a tiny extraction, but the whole body has much more text:
+  // the problem is the extraction, not JS — suggest mode="full".
   if (mode === "article" && root !== doc.body) {
     const bodyLen = doc.body ? textLength(doc.body) : 0;
     if (bodyLen >= JS_MIN_TEXT_CHARS && bodyLen >= rootLen * 3) throw errors.emptyContent("article");

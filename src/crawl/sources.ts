@@ -1,11 +1,11 @@
 /**
- * Fontes de descoberta "de lista" do crawl: devolvem, antes de qualquer conversão, as URLs candidatas em ordem
- * determinística. A fonte "links" é diferente (a descoberta acontece durante a conversão, nível a nível) e fica
- * em crawl.ts.
+ * "List" discovery sources of the crawl: they return, before any conversion, the candidate URLs in deterministic
+ * order. The "links" source is different (discovery happens during conversion, level by level) and lives
+ * in crawl.ts.
  *
- * PONTO DE EXTENSÃO: para uma fonte nova, implemente ListSource (buscando o arquivo com ctx.fetchText, que aplica política de rede, pausa educada e
- * limites), registre-a em LIST_SOURCES, inclua o nome em CRAWL_SOURCES (schemas/crawl-input.ts) e em
- * source_used, e, se fizer sentido, em AUTO_LIST_SOURCES (ordem tentada por source="auto").
+ * EXTENSION POINT: for a new source, implement ListSource (fetching the file with ctx.fetchText, which applies the network policy, polite pause and
+ * limits), register it in LIST_SOURCES, add its name to CRAWL_SOURCES (schemas/crawl-input.ts) and to
+ * source_used, and, if it makes sense, to AUTO_LIST_SOURCES (order tried by source="auto").
  */
 import { llmsTxtCandidates, looksLikeLlmsTxt, parseLlmsTxt } from "../llms-txt.js";
 import type { TextResource, TextResourceKind } from "../stages/fetch.js";
@@ -15,23 +15,23 @@ import { parseSitemap, type ParsedSitemap } from "./sitemap.js";
 import { normalizeCrawlUrl } from "./urls.js";
 
 export interface DiscoveryContext {
-  /** URL raiz normalizada. */
+  /** Normalized root URL. */
   root: URL;
-  /** Regras do robots.txt já carregadas (com as linhas Sitemap:). */
+  /** robots.txt rules already loaded (with the Sitemap: lines). */
   robots: RobotsRules;
-  /** Busca um recurso de texto pelo fetch protegido (política de rede, retry, pausa entre requisições). */
+  /** Fetches a text resource through the protected fetch (network policy, retry, pause between requests). */
   fetchText(url: string, kind: TextResourceKind): Promise<TextResource>;
 }
 
 export interface ListSource {
   /**
-   * URLs candidatas (absolutas ou relativas à raiz), na ordem em que devem ser convertidas; ou null se a fonte
-   * não existe no site (então source="auto" tenta a próxima). Os filtros de escopo são aplicados depois.
+   * Candidate URLs (absolute or relative to the root), in the order they should be converted; or null if the source
+   * does not exist on the site (then source="auto" tries the next one). Scope filters are applied afterwards.
    */
   discover(ctx: DiscoveryContext): Promise<string[] | null>;
 }
 
-/** Lê e interpreta um sitemap; null se não existe, falhou ou não é um sitemap reconhecível. */
+/** Reads and parses a sitemap; null if it does not exist, failed or is not a recognizable sitemap. */
 async function readSitemap(ctx: DiscoveryContext, url: URL, budget: number): Promise<ParsedSitemap | null> {
   try {
     const res = await ctx.fetchText(url.href, "xml");
@@ -66,14 +66,14 @@ export const sitemapSource: ListSource = {
         locs.push(...parsed.locs);
         continue;
       }
-      // Sitemap index: um nível de aninhamento, no máximo SITEMAP_MAX_CHILDREN filhos no total, só da mesma origem.
+      // Sitemap index: one level of nesting, at most SITEMAP_MAX_CHILDREN children in total, same origin only.
       for (const raw of parsed.locs) {
         if (childBudget <= 0 || locs.length >= SITEMAP_MAX_URLS) break;
         const child = normalizeCrawlUrl(raw, ctx.root);
         if (!sameOrigin(child)) continue;
         childBudget--;
         const sub = await readSitemap(ctx, child, SITEMAP_MAX_URLS - locs.length);
-        // Índice dentro de índice não é seguido (um nível só).
+        // An index inside an index is not followed (one level only).
         if (sub?.kind === "urlset") locs.push(...sub.locs);
       }
     }
@@ -82,9 +82,9 @@ export const sitemapSource: ListSource = {
 };
 
 /**
- * llms.txt do site (o índice curado em Markdown): os candidatos são os mesmos de web2md_site_index
- * (`/<primeiro-dir>/llms.txt` e `/llms.txt`); vale o primeiro que for um llms.txt válido. As URLs saem na
- * ordem do arquivo; links para fora da origem são filtrados depois, como nas outras fontes.
+ * The site's llms.txt (the curated Markdown index): the candidates are the same as web2md_site_index
+ * (`/<first-dir>/llms.txt` and `/llms.txt`); the first one that is a valid llms.txt is used. URLs come out in
+ * file order; links outside the origin are filtered later, as in the other sources.
  */
 export const llmsSource: ListSource = {
   async discover(ctx) {
@@ -103,7 +103,7 @@ export const llmsSource: ListSource = {
   },
 };
 
-/** Registro das fontes de lista. */
+/** Registry of the list sources. */
 export const LIST_SOURCES = {
   sitemap: sitemapSource,
   llms: llmsSource,
@@ -111,5 +111,5 @@ export const LIST_SOURCES = {
 
 export type ListSourceName = keyof typeof LIST_SOURCES;
 
-/** Ordem tentada por source="auto" antes de cair para "links". */
+/** Order tried by source="auto" before falling back to "links". */
 export const AUTO_LIST_SOURCES: readonly ListSourceName[] = ["sitemap", "llms"];

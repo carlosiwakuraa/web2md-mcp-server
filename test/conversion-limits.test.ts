@@ -40,7 +40,7 @@ describe("conversão isolada em worker", { timeout: 30_000 }, () => {
     const direct = convertHtml(html, "https://exemplo.com/p", { mode: "article", includeLinks: true });
     expect(out.page).toEqual(direct);
     expect(out.body).toBe(direct.body);
-    expect(out.headings?.map((h) => h.text)).toEqual(["Oi", "Seção", "Links da página"]);
+    expect(out.headings?.map((h) => h.text)).toEqual(["Oi", "Seção", "Page links"]);
   });
 
   it("erros de negócio (conteúdo vazio) atravessam o worker com código e mensagem", async () => {
@@ -80,7 +80,7 @@ describe("conversão isolada em worker", { timeout: 30_000 }, () => {
     const started = Date.now();
     await expect(convertHtmlInWorker(task(html), { pool })).rejects.toMatchObject({
       code: "CONVERSION_LIMIT",
-      message: expect.stringContaining("aninhamento"),
+      message: expect.stringContaining("nesting"),
     });
     expect(Date.now() - started).toBeLessThan(500);
   });
@@ -90,7 +90,7 @@ describe("conversão isolada em worker", { timeout: 30_000 }, () => {
     const started = Date.now();
     await expect(convertHtmlInWorker(task(html), { pool })).rejects.toMatchObject({
       code: "CONVERSION_LIMIT",
-      message: expect.stringContaining("elementos HTML demais"),
+      message: expect.stringContaining("too many HTML elements"),
     });
     expect(Date.now() - started).toBeLessThan(500);
   });
@@ -100,7 +100,7 @@ describe("conversão isolada em worker", { timeout: 30_000 }, () => {
     prescanHtml(html, { maxNodes: 100_000, maxDepth: 512 }); // a pré-checagem deixa passar
     await expect(convertHtmlInWorker(task(html), { pool })).rejects.toMatchObject({
       code: "CONVERSION_LIMIT",
-      message: expect.stringContaining("profundidade 512"),
+      message: expect.stringContaining("depth limit 512"),
     });
   });
 
@@ -127,7 +127,7 @@ describe("conversão isolada em worker", { timeout: 30_000 }, () => {
     try {
       await expect(convertHtmlInWorker(task(wrap(`<p>${LOREM}</p>`)), { pool: short })).rejects.toMatchObject({
         code: "CONVERSION_TIMEOUT",
-        message: expect.stringContaining("A conversão excedeu"),
+        message: expect.stringContaining("The conversion exceeded"),
       });
       expect(short.workerCount).toBe(0);
     } finally {
@@ -141,7 +141,7 @@ describe("conversão isolada em worker", { timeout: 30_000 }, () => {
     try {
       const err = await convertHtmlInWorker(task(wrap(`<p>${LOREM}</p>`)), { pool: tiny }).catch((e) => e);
       expect(err).toBeInstanceOf(Error);
-      expect(err.message).toMatch(/limite de memória|Falha interna na conversão/);
+      expect(err.message).toMatch(/memory limit|Internal conversion failure/);
     } finally {
       await tiny.shutdown();
     }
@@ -230,11 +230,11 @@ describe("prescanHtml: texto cru não esconde elementos", () => {
     ["</svg> forjado em atributo", `<svg><g x="</svg>"><script>${many(5_000)}</script></svg>`],
     ["<title> sem fechamento fora de svg", `<title>${many(5_000)}`],
   ])("%s é rejeitado pela contagem de elementos", (_name, html) => {
-    expect(() => prescanHtml(html, L)).toThrow(/elementos HTML demais/);
+    expect(() => prescanHtml(html, L)).toThrow(/too many HTML elements/);
   });
 
   it("aninhamento escondido em <svg><title> é rejeitado pela profundidade", () => {
-    expect(() => prescanHtml(`<svg><title>${"<b>".repeat(5_000)}`, L)).toThrow(/aninhamento excessivo/);
+    expect(() => prescanHtml(`<svg><title>${"<b>".repeat(5_000)}`, L)).toThrow(/excessive nesting/);
   });
 
   it("HTML em strings de <script> comum continua aceito (sem falso positivo)", () => {

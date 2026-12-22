@@ -10,38 +10,38 @@ import { blockedError, checkDestination, type NetworkPolicy } from "./netpolicy.
 import { selectProxy, type ProxyEnv } from "./proxy.js";
 
 /**
- * Cache local de respostas HTTP (camada de fetch). Guarda a resposta bruta (corpo, content-type, URL final,
- * validadores e momento do fetch), nunca o Markdown: mudar mode/include_links/section continua valendo.
- * Chave: a URL pedida sem o fragmento. Fica em `<pasta de saída>/.cache/`, com as garantias da pasta de saída
- * (0700, gravação atômica, sem seguir link) e limpeza por idade e tamanho total.
+ * Local cache of HTTP responses (fetch layer). Stores the raw response (body, content type, final URL,
+ * validators and fetch time), never the Markdown: changing mode/include_links/section still takes effect.
+ * Key: the requested URL without the fragment. Lives in `<output folder>/.cache/`, with the output folder's guarantees
+ * (0700, atomic writes, no link following) and cleanup by age and total size.
  */
 
 export const CACHE_TTL_ENV = "WEB2MD_CACHE_TTL_SECONDS";
 export const CACHE_MAX_MB_ENV = "WEB2MD_CACHE_MAX_MB";
 export const DEFAULT_CACHE_TTL_SECONDS = 600;
 export const DEFAULT_CACHE_MAX_MB = 100;
-/** Teto aceito para WEB2MD_CACHE_MAX_MB (valores maiores são ajustados). */
+/** Maximum accepted for WEB2MD_CACHE_MAX_MB (larger values are clamped). */
 export const CACHE_MAX_MB_MAX = 10_240;
 export const CACHE_SUBDIR = ".cache";
 
-/** Entradas sem uso há mais que isso (ou 2x o TTL, o que for maior) são apagadas na limpeza. */
+/** Entries unused for longer than this (or 2x the TTL, whichever is greater) are deleted during cleanup. */
 const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-/** Temporário de gravação que sobrou (processo morto) é descartado após esse tempo. */
+/** A leftover temporary write file (dead process) is discarded after this time. */
 const STALE_TEMP_MS = 60 * 60 * 1000;
-/** Limpeza no máximo a cada minuto por pasta, ou antes se muito foi gravado desde a última. */
+/** Cleanup at most once a minute per folder, or sooner if a lot was written since the last one. */
 const PRUNE_INTERVAL_MS = 60 * 1000;
-/** Teto da linha de metadados de uma entrada. */
+/** Cap on an entry's metadata line. */
 const MAX_META_BYTES = 64 * 1024;
 const ENTRY_VERSION = 1;
 
-/** Nome das entradas (e dos temporários): a limpeza só toca nesse padrão. */
+/** Name of the entries (and of the temporary files): cleanup only touches this pattern. */
 const ENTRY_RE = /^[0-9a-f]{64}\.entry(\.tmp-[0-9a-f]{12})?$/;
 
 const isWindows = process.platform === "win32";
 
-// ------------------------------------------------------------------ configuração
+// ------------------------------------------------------------------ configuration
 
-/** TTL em ms: WEB2MD_CACHE_TTL_SECONDS (0 desliga; inválido ou negativo cai no padrão). */
+/** TTL in ms: WEB2MD_CACHE_TTL_SECONDS (0 turns it off; invalid or negative falls back to the default). */
 export function cacheTtlMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = effectiveEnv(env[CACHE_TTL_ENV]);
   if (raw !== undefined) {
@@ -51,7 +51,7 @@ export function cacheTtlMs(env: NodeJS.ProcessEnv = process.env): number {
   return DEFAULT_CACHE_TTL_SECONDS * 1000;
 }
 
-/** Teto total em bytes: WEB2MD_CACHE_MAX_MB (0 desliga; inválido cai no padrão; acima do máximo é ajustado). */
+/** Total cap in bytes: WEB2MD_CACHE_MAX_MB (0 turns it off; invalid falls back to the default; above the maximum is clamped). */
 export function cacheMaxBytes(env: NodeJS.ProcessEnv = process.env): number {
   const raw = effectiveEnv(env[CACHE_MAX_MB_ENV]);
   let mb = DEFAULT_CACHE_MAX_MB;
@@ -62,7 +62,7 @@ export function cacheMaxBytes(env: NodeJS.ProcessEnv = process.env): number {
   return Math.round(mb * 1024 * 1024);
 }
 
-/** Configuração do cache a partir do ambiente (pasta de saída, TTL e teto). */
+/** Cache configuration from the environment (output folder, TTL and cap). */
 export function cacheOptionsFromEnv(mode: CacheMode = "use", env: NodeJS.ProcessEnv = process.env): CacheOptions {
   return {
     mode,
@@ -73,8 +73,8 @@ export function cacheOptionsFromEnv(mode: CacheMode = "use", env: NodeJS.Process
 }
 
 /**
- * Opções de fetch com o cache resolvido para a pipeline. Cache explícito em `fetchOpts.cache` prevalece;
- * com `fetchImpl` injetado (testes) e sem cache explícito, não há cache.
+ * Fetch options with the cache resolved for the pipeline. An explicit cache in `fetchOpts.cache` prevails;
+ * with an injected `fetchImpl` (tests) and no explicit cache, there is no cache.
  */
 export function withCacheOptions(fetchOpts: FetchOptions | undefined, mode: CacheMode | undefined): FetchOptions {
   const opts = { ...fetchOpts };
@@ -86,7 +86,7 @@ export function withCacheOptions(fetchOpts: FetchOptions | undefined, mode: Cach
   return opts;
 }
 
-/** O cache está ativo para esta chamada (modo diferente de bypass, TTL e teto positivos)? */
+/** Is the cache active for this call (mode other than bypass, positive TTL and cap)? */
 export function cacheEnabled(opts: CacheOptions | undefined): opts is CacheOptions {
   return !!opts && opts.mode !== "bypass" && opts.ttlMs > 0 && opts.maxBytes > 0;
 }
@@ -96,7 +96,7 @@ export function cacheEnabled(opts: CacheOptions | undefined): opts is CacheOptio
 export interface CacheDirectives {
   noStore: boolean;
   noCache: boolean;
-  /** max-age em segundos, se presente. */
+  /** max-age in seconds, if present. */
   maxAge?: number;
 }
 
@@ -114,23 +114,23 @@ export function parseCacheControl(header: string | null | undefined): CacheDirec
   return out;
 }
 
-// ------------------------------------------------------------------ entradas
+// ------------------------------------------------------------------ entries
 
-/** Metadados de uma entrada (sem segredos: nada de cabeçalhos de requisição nem do proxy). */
+/** Metadata of an entry (no secrets: no request headers and nothing from the proxy). */
 export interface CacheEntryMeta {
   v: number;
-  /** URL final (depois de redirects), para o frontmatter. */
+  /** Final URL (after redirects), for the frontmatter. */
   final_url: string;
   content_type: string | null;
   etag: string | null;
   last_modified: string | null;
   cache_control: string | null;
-  /** Momento (ms) do fetch ou da última revalidação. */
+  /** Time (ms) of the fetch or of the last revalidation. */
   stored_at: number;
   body_bytes: number;
-  /** Resposta de uma busca só-texto (variante .md, llms.txt): decodificada sempre como Markdown. */
+  /** Response from a text-only fetch (.md variant, llms.txt): always decoded as Markdown. */
   text_only?: boolean;
-  /** URL pedida, quando o conteúdo veio de uma URL alternativa (variante .md). */
+  /** Requested URL, when the content came from an alternative URL (.md variant). */
   requested_url?: string | null;
 }
 
@@ -140,8 +140,8 @@ export interface CacheEntry {
 }
 
 /**
- * Chave do cache: a URL pedida, normalizada pelo parser de URL e sem o fragmento. `variant` separa buscas
- * que aceitam respostas diferentes para a mesma URL (prefer_markdown, só-texto), para uma não servir a outra.
+ * Cache key: the requested URL, normalized by the URL parser and without the fragment. `variant` separates fetches
+ * that accept different responses for the same URL (prefer_markdown, text-only), so one does not serve the other.
  */
 export function cacheKey(url: URL, variant = ""): string {
   const u = new URL(url.href);
@@ -153,7 +153,7 @@ function entryPath(dir: string, key: string): string {
   return path.join(dir, `${createHash("sha256").update(key).digest("hex")}.entry`);
 }
 
-/** Dentro do TTL (e sem no-cache/max-age que obriguem revalidar)? */
+/** Within the TTL (and without a no-cache/max-age that forces revalidation)? */
 export function isFresh(meta: CacheEntryMeta, ttlMs: number, now: number): boolean {
   const cc = parseCacheControl(meta.cache_control);
   if (cc.noCache || cc.noStore) return false;
@@ -167,8 +167,8 @@ function currentUid(): number | undefined {
 }
 
 /**
- * Cria e valida a pasta do cache: a pasta de saída é preparada como em output.ts; a subpasta precisa ser
- * diretório real (não link), do usuário atual, e fica em 0700.
+ * Creates and validates the cache folder: the output folder is prepared as in output.ts; the subfolder must be
+ * a real directory (not a link), owned by the current user, and is set to 0700.
  */
 async function prepareCacheDir(dir: string): Promise<void> {
   const parent = path.dirname(dir);
@@ -178,16 +178,16 @@ async function prepareCacheDir(dir: string): Promise<void> {
   });
   const st = await lstat(dir);
   if (st.isSymbolicLink() || !st.isDirectory()) {
-    throw new Error(`a pasta do cache ${dir} não é um diretório real; o cache foi ignorado`);
+    throw new Error(`the cache folder ${dir} is not a real directory; the cache was ignored`);
   }
   const uid = currentUid();
   if (uid !== undefined && st.uid !== uid) {
-    throw new Error(`a pasta do cache ${dir} pertence a outro usuário (uid ${st.uid}); o cache foi ignorado`);
+    throw new Error(`the cache folder ${dir} belongs to another user (uid ${st.uid}); the cache was ignored`);
   }
   if (!isWindows && (st.mode & 0o077) !== 0) await chmod(dir, 0o700);
 }
 
-/** A pasta existe como diretório real (não link) do usuário atual? Só então as entradas são lidas. */
+/** Does the folder exist as a real directory (not a link) owned by the current user? Only then are entries read. */
 async function trustedCacheDir(dir: string): Promise<boolean> {
   try {
     const st = await lstat(dir);
@@ -198,13 +198,13 @@ async function trustedCacheDir(dir: string): Promise<boolean> {
   }
 }
 
-/** Lê uma entrada; null se não existe, está corrompida, é link, a pasta não é confiável ou passa dos limites. */
+/** Reads an entry; null if it does not exist, is corrupted, is a link, the folder is not trusted or it exceeds the limits. */
 export async function readCacheEntry(dir: string, key: string, maxBodyBytes: number): Promise<CacheEntry | null> {
   if (!(await trustedCacheDir(dir))) return null;
   const file = entryPath(dir, key);
   let fh;
   try {
-    // O_NOFOLLOW: um link no lugar da entrada não é seguido.
+    // O_NOFOLLOW: a link in place of the entry is not followed.
     fh = await open(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
   } catch {
     return null;
@@ -250,7 +250,7 @@ export async function readCacheEntry(dir: string, key: string, maxBodyBytes: num
 
 const pruneState = new Map<string, { at: number; written: number }>();
 
-/** Grava (atômico, 0600) uma entrada; entradas maiores que o teto total não são gravadas. */
+/** Writes (atomically, 0600) an entry; entries larger than the total cap are not written. */
 export async function writeCacheEntry(
   opts: CacheOptions,
   key: string,
@@ -274,20 +274,20 @@ export async function writeCacheEntry(
   pruneState.set(opts.dir, state);
 }
 
-/** Remove a entrada (ex.: resposta passou a vir com no-store). */
+/** Removes the entry (e.g. the response started coming with no-store). */
 export async function deleteCacheEntry(dir: string, key: string): Promise<void> {
   const file = entryPath(dir, key);
   try {
     const st = await lstat(file);
     if (st.isFile() || st.isSymbolicLink()) await unlink(file);
   } catch {
-    // não existe: nada a fazer.
+    // does not exist: nothing to do.
   }
 }
 
 /**
- * Limpeza: apaga temporários velhos, entradas mais antigas que `maxAgeMs` e, se o total passar de `maxBytes`,
- * as entradas menos recentes até caber. Só toca em arquivos regulares no padrão das entradas.
+ * Cleanup: deletes old temporary files, entries older than `maxAgeMs` and, if the total exceeds `maxBytes`,
+ * the least recent entries until it fits. Only touches regular files matching the entry pattern.
  */
 export async function pruneCache(dir: string, maxBytes: number, maxAgeMs: number, now: number = Date.now()): Promise<number> {
   let names: string[];
@@ -313,7 +313,7 @@ export async function pruneCache(dir: string, maxBytes: number, maxAgeMs: number
       }
       if (!m[1]) kept.push({ file, size: st.size, mtime: st.mtimeMs });
     } catch {
-      // sumiu ou sem permissão: segue.
+      // gone or no permission: carry on.
     }
   }
   let total = kept.reduce((sum, e) => sum + e.size, 0);
@@ -326,19 +326,19 @@ export async function pruneCache(dir: string, maxBytes: number, maxAgeMs: number
         total -= e.size;
         removed++;
       } catch {
-        // segue.
+        // carry on.
       }
     }
   }
   return removed;
 }
 
-// ------------------------------------------------------------------ política de rede
+// ------------------------------------------------------------------ network policy
 
 /**
- * Antes de servir uma entrada sem rede, aplica a política de rede atual à URL pedida e à URL final:
- * allowlist/blocklist e nomes/IPs privados; com bloqueio de rede privada (e sem proxy para o host), também
- * resolve o nome e recusa se algum endereço for privado, como a conexão faria. Falha de resolução recusa.
+ * Before serving an entry without the network, applies the current network policy to the requested URL and the final URL:
+ * allowlist/blocklist and private names/IPs; with private network blocking (and no proxy for the host), it also
+ * resolves the name and refuses if any address is private, as the connection would. A resolution failure refuses.
  */
 export async function assertCachedDestinationAllowed(
   urls: URL[],
@@ -349,7 +349,7 @@ export async function assertCachedDestinationAllowed(
     checkDestination(url, policy);
     if (!policy.blockPrivate || selectProxy(url, proxyEnv)) continue;
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (net.isIP(host) !== 0) continue; // IP literal: já validado por checkDestination.
+    if (net.isIP(host) !== 0) continue; // literal IP: already validated by checkDestination.
     let addresses: Array<{ address: string }>;
     try {
       addresses = await policy.resolver(host);

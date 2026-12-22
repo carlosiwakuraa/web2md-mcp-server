@@ -24,7 +24,7 @@ describe("installProcessGuards", { timeout: 30_000 }, () => {
     const r = run(`setTimeout(() => { throw new Error("falhou em https://user:senha@host.exemplo/x"); }, 10);`);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("uncaughtException");
-    expect(r.stderr).toContain("encerrando o servidor");
+    expect(r.stderr).toContain("shutting down the server");
     expect(r.stderr).not.toContain("senha");
     expect(r.stdout).toBe(""); // stdout é do protocolo MCP
   });

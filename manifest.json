@@ -3,8 +3,8 @@
   "name": "web2md-mcp-server",
   "display_name": "web2md",
   "version": "1.6.0",
-  "description": "Converte URLs em Markdown GFM fiel à estrutura original, localmente, com frontmatter YAML.",
-  "long_description": "Servidor MCP que busca a página a partir da sua máquina e devolve Markdown GFM (tabelas, blocos de código, admonitions, matemática). Cada conversão é salva em disco; há também conversão em lote de até 20 URLs por chamada.",
+  "description": "Converts URLs to GFM Markdown faithful to the original structure, locally, with YAML frontmatter.",
+  "long_description": "MCP server that fetches the page from your machine and returns GFM Markdown (tables, code blocks, admonitions, math). Every conversion is saved to disk; batch conversion of up to 20 URLs per call is also available.",
   "author": {
     "name": "carlosiwakuraa",
     "url": "https://github.com/carlosiwakuraa"
@@ -37,29 +37,29 @@
   "user_config": {
     "output_dir": {
       "type": "directory",
-      "title": "Pasta de saída",
-      "description": "Onde os arquivos .md convertidos são salvos. Vazio usa a pasta temporária do sistema (web2md/).",
+      "title": "Output folder",
+      "description": "Where the converted .md files are saved. Empty uses the system temporary folder (web2md/).",
       "required": false
     },
     "https_proxy": {
       "type": "string",
-      "title": "Proxy (HTTP e HTTPS)",
-      "description": "URL do proxy usada para URLs http:// e https:// (ex.: http://proxy.empresa:8080). Pode conter usuário:senha (http://usuario:senha@proxy:8080); o valor é armazenado de forma protegida pelo Claude Desktop. Vazio = sem proxy.",
+      "title": "Proxy (HTTP and HTTPS)",
+      "description": "Proxy URL used for http:// and https:// URLs (e.g. http://proxy.company:8080). May contain user:password (http://user:password@proxy:8080); the value is stored securely by Claude Desktop. Empty = no proxy.",
       "required": false,
       "sensitive": true
     },
     "cache_ttl_seconds": {
       "type": "number",
-      "title": "Cache: validade (segundos)",
-      "description": "Por quanto tempo uma página baixada é reaproveitada sem rede (paginação, outline e section em sequência). Depois disso, o servidor revalida com o site. 0 desliga o cache. Vazio = 600.",
+      "title": "Cache: lifetime (seconds)",
+      "description": "How long a downloaded page is reused without network access (pagination, outline and section in sequence). After that, the server revalidates with the site. 0 turns the cache off. Empty = 600.",
       "required": false,
       "min": 0,
       "max": 604800
     },
     "cache_max_mb": {
       "type": "number",
-      "title": "Cache: tamanho máximo (MB)",
-      "description": "Teto do cache local de respostas (em <pasta de saída>/.cache). Ao passar dele, as entradas menos recentes são apagadas. Vazio = 100.",
+      "title": "Cache: maximum size (MB)",
+      "description": "Upper limit of the local response cache (in <output folder>/.cache). Beyond it, the least recent entries are deleted. Empty = 100.",
       "required": false,
       "min": 0,
       "max": 10240
@@ -68,15 +68,15 @@
   "tools": [
     {
       "name": "web2md_fetch_markdown",
-      "description": "Converte uma URL em Markdown GFM e salva o arquivo em disco."
+      "description": "Converts a URL to GFM Markdown and saves the file to disk."
     },
     {
       "name": "web2md_fetch_markdown_batch",
-      "description": "Converte de 1 a 20 URLs de uma vez, com falha isolada por URL."
+      "description": "Converts 1 to 20 URLs at once, with failures isolated per URL."
     },
     {
       "name": "web2md_site_index",
-      "description": "Lê o llms.txt do site e devolve o índice de páginas da documentação."
+      "description": "Reads the site's llms.txt and returns the index of documentation pages."
     }
   ],
   "tools_generated": false,

@@ -281,16 +281,16 @@ describe("handleBatch", () => {
   it("inline respeita o orçamento total de caracteres do lote (max_chars é por documento)", async () => {
     const run = async (input: ToolInput): Promise<PipelineResult> => ({
       ...fakePage(input.url),
-      document: "y".repeat(600_000),
+      document: "§".repeat(600_000),
     });
     const urls = [1, 2, 3, 4, 5].map(u);
     const result = await handleBatch(makeInput(urls, { max_chars: 500_000, inline_max_files: 5 }), { run, save: fakeSave });
     expect(structuredOf(result).dispatch).toBe("inline");
     const text = textOf(result);
-    const ys = (text.match(/y/g) ?? []).length;
+    const ys = (text.match(/§/g) ?? []).length;
     expect(ys).toBeLessThanOrEqual(MAX_BATCH_INLINE_CHARS);
     expect(ys).toBe(5 * Math.floor(MAX_BATCH_INLINE_CHARS / 5));
-    expect(text).toContain("[Conteúdo truncado: exibidos 200000 de 600000 caracteres.");
+    expect(text).toContain("[Content truncated: showing 200000 of 600000 characters.");
   });
 
   it("inline trunca o documento completo com marcador para o saved_path, sem start_index", async () => {
@@ -376,8 +376,8 @@ describe("handleBatch", () => {
       const result = await promise;
       const s = structuredOf(result);
       expect(s.items.map((i) => i.status)).toEqual(["ok", "error", "error", "error"]);
-      expect(s.items[1]!.error).toBe("Prazo do lote (2 s) esgotado antes de concluir esta URL");
-      expect(s.items[3]!.error).toBe("Prazo do lote (2 s) esgotado antes de concluir esta URL");
+      expect(s.items[1]!.error).toBe("Batch deadline (2 s) exceeded before this URL finished");
+      expect(s.items[3]!.error).toBe("Batch deadline (2 s) exceeded before this URL finished");
       expect(s.succeeded).toBe(1);
       expect(s.failed).toBe(3);
       // u(4) nunca iniciou (a faixa 2 ficou presa em u(2); a 1 pegou u(3))
