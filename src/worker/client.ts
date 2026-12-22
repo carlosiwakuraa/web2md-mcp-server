@@ -40,6 +40,8 @@ export interface HtmlTask {
   pageUrl: string;
   mode: "article" | "full";
   includeLinks: boolean;
+  /** Coleta os links (page.links) sem anexá-los ao corpo (crawl). */
+  collectLinks?: boolean;
   wantHeadings: boolean;
   includeSelector?: string;
   excludeSelectors?: string[];

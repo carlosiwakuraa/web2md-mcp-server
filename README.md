@@ -6,6 +6,8 @@ A tool exposta se chama `web2md_fetch_markdown`. Ela não altera o servidor remo
 
 Desde a v1.2.0 há também a tool `web2md_fetch_markdown_batch`, que converte várias URLs de uma vez (ver [Conversão em lote](#conversão-em-lote-v120)).
 
+Na v1.6.0 entra a tool `web2md_crawl`, que baixa várias páginas de um site a partir do sitemap ou dos links (ver [Crawl de site e sitemap](#crawl-de-site-e-sitemap-v160)).
+
 As novidades de cada versão estão no [CHANGELOG](CHANGELOG.md).
 
 ## Instalação
@@ -443,6 +445,65 @@ O texto da resposta muda conforme o `dispatch` (manifesto, documentos inline ou 
 - **Prazo global de 50 s:** URLs não concluídas até lá viram erro `Prazo do lote ... esgotado` e o resultado parcial é devolvido; os arquivos já salvos permanecem.
 - **Nomes de arquivo:** iguais aos da tool de URL única (`<host>_<caminho>-<hash>.md`, com `.full` em `mode="full"`). O `slug` de cada item é o nome do arquivo sem `.md` e serve de identificador; ele deriva da URL final (dado da página) e por isso **não** é usado como nome de subagente.
 - **Pasta de saída:** a mesma da tool de URL única; para trocar, defina `WEB2MD_OUTPUT_DIR`. O arquivo salvo contém sempre o documento completo, independentemente de `max_chars`.
+
+## Crawl de site e sitemap (v1.6.0)
+
+A tool `web2md_crawl` serve para pedidos como "baixa toda a documentação da lib X" ou "salva as páginas da seção /guide". A partir de uma URL raiz, ela descobre as páginas do site, converte cada uma com o mesmo pipeline das outras tools e grava um `.md` por página na [pasta de saída](#pasta-de-saída). A resposta traz **só o manifesto** (arquivos, falhas e URLs ignoradas): o conteúdo das páginas nunca vem ao contexto. Para trabalhar sobre o conteúdo depois, leia os `.md` (com subagentes, se forem muitos) ou use `web2md_fetch_markdown` numa página específica.
+
+### Parâmetros do crawl
+
+| Parâmetro | Tipo | Padrão | Descrição |
+|---|---|---|---|
+| `url` | string | obrigatório | Raiz do crawl. Só entram URLs da **mesma origem** (esquema, host e porta). |
+| `source` | `"auto"` \| `"sitemap"` \| `"llms"` \| `"links"` | `"auto"` | `auto` usa o sitemap se ele trouxer alguma página dentro do escopo; senão, o `llms.txt`; senão, segue links. `llms` usa os links do `llms.txt` do site (os mesmos candidatos de `web2md_site_index`). `sitemap` lê as linhas `Sitemap:` do `robots.txt` ou, sem elas, `/sitemap.xml`. `links` faz uma busca em largura a partir da raiz, seguindo os links das páginas convertidas. |
+| `max_pages` | inteiro (1–100) | `20` | Máximo de páginas buscadas; falhas contam. Ao atingir o limite, `truncated` é `true` e as excedentes aparecem em `skipped` com `reason: "limit"`. |
+| `max_depth` | inteiro (0–5) | `2` | Só para `links`: profundidade máxima a partir da raiz (`0` = só a raiz). |
+| `path_prefix` | string | diretório da raiz | Só caminhos com esse prefixo. Para `https://site/docs/guide/intro`, o padrão é `/docs/guide/`. |
+| `exclude_patterns` | array de strings (até 20) | `[]` | Padrões a ignorar. Sem curinga, é uma substring de caminho+query (`"/changelog"`). Com `*` ou `?`, é um glob do caminho inteiro: `*` não atravessa `/`, `**` atravessa (`"/blog/**"`). |
+| `mode` | `"article"` \| `"full"` | `"article"` | Repassado à conversão de cada página. |
+| `include_links` | booleano | `false` | Anexa `## Links da página` em cada arquivo salvo. |
+
+### Descoberta
+
+- **Sitemap:** aceita `urlset` e `sitemapindex` com um nível de aninhamento (índice dentro de índice não é seguido), no máximo 5 sitemaps de topo e 5 sitemaps filhos, todos da mesma origem da raiz. Cada sitemap tem até 5 MiB e, somando todos, são lidas até 5.000 URLs. A leitura não usa parser XML: só extrai os `<loc>`, sem DTD e sem expandir entidades declaradas (sem XXE nem "billion laughs"); um `<loc>` com entidade desconhecida é descartado. Sitemaps compactados (`.xml.gz`) não são suportados. A ordem é a do sitemap.
+- **Links:** busca em largura, nível a nível. Os links de cada página (do `<body>` inteiro, menu incluso, ou do Markdown nativo) são resolvidos, perdem o fragmento `#...` e são deduplicados. `mailto:`, `tel:` e arquivos que não são páginas (imagens, `pdf`, `zip`, `css`, `js`...) são ignorados. A ordem é a dos links, página a página, e não depende da velocidade das respostas. A raiz sempre entra, mesmo fora de `path_prefix` ou `exclude_patterns`.
+- **llms.txt:** lê `/<primeiro-dir>/llms.txt` e depois `/llms.txt` (como `web2md_site_index`), aceita só Markdown ou `text/plain` que não seja HTML (soft 404 conta como ausente) e usa os links na ordem do arquivo, seção a seção. Links para outra origem aparecem em `skipped` com `reason: "origin"`. Links para variantes `.md` são buscados como Markdown nativo.
+- **Ponto de extensão:** as fontes "de lista" (sitemap e `llms.txt`) são plugáveis em `src/crawl/sources.ts`.
+
+### robots.txt
+
+O crawl lê `/robots.txt` antes de tudo e respeita `Allow`/`Disallow` (com os curingas `*` e `$`, vencendo o padrão mais longo e, no empate, `Allow`). Valem as regras do grupo que nomeia este servidor (`User-agent: web2md` ou `web2md-mcp-server`), se houver; senão, as do grupo `User-agent: *`. As regras valem para cada URL descoberta e para a URL final depois de redirects. `Crawl-delay` aumenta a pausa entre requisições (até 5 s).
+
+Como no RFC 9309: `robots.txt` ausente (4xx) libera tudo, e um `robots.txt` inacessível por erro do servidor ou da rede interrompe o crawl antes de qualquer página (a falha aparece em `failed`). Um `robots.txt` servido como HTML (comum em SPAs) conta como ausente.
+
+### Rede, ritmo e prazo
+
+- Toda requisição (robots.txt, sitemaps e páginas) passa pelo mesmo fetch das outras tools: [política de rede](#bloqueio-de-rede-privada-opt-in) validada a cada URL e a cada redirect, proxy, retry e limites de corpo. Só para o `robots.txt` e os sitemaps o fetch aceita `text/plain` e `application/xml`/`text/xml`; as outras tools continuam recusando esses tipos.
+- Redirect que sai da origem ou do prefixo não entra no crawl: nada é salvo e os links da página de destino não são seguidos (aparece em `skipped`).
+- No máximo 2 requisições simultâneas ao site, com 200 ms entre o início de duas. Um `Retry-After` maior do que o retry automático aceita (10 s) segura as próximas requisições ao site pelo tempo pedido.
+- As conversões usam o mesmo pool de workers e os mesmos limites das outras tools.
+- **Prazo total de 5 min.** Páginas não concluídas até lá viram falha, o resultado parcial é devolvido com `deadline_exceeded: true` e os arquivos já salvos permanecem. Se o seu cliente MCP tiver um timeout de tool menor, use um `max_pages` menor.
+
+### Retorno do crawl
+
+O texto da resposta é um resumo curto com a lista de arquivos salvos (títulos e URLs entre aspas, em linha única). O `structuredContent` traz:
+
+| Campo | Descrição |
+|---|---|
+| `root` | URL raiz normalizada. |
+| `source_used` | `"sitemap"`, `"llms"` ou `"links"`. |
+| `path_prefix` | Prefixo aplicado. |
+| `discovered` | URLs distintas descobertas dentro do escopo. |
+| `converted` | Páginas convertidas e salvas. |
+| `failed` | `[{ url, error }]`, uma entrada por página que falhou. A falha de uma página não afeta as outras. |
+| `skipped` | `[{ url, reason }]` com `reason` `robots`, `prefix`, `origin`, `limit` ou `pattern`; até 200 entradas (o total vai em `skipped_total`). |
+| `files` | `[{ url, title, saved_path, chars }]` na ordem do crawl; `url` é a URL final. |
+| `output_dir` | Pasta onde os arquivos foram salvos. |
+| `truncated` | `true` se havia mais páginas do que `max_pages`. |
+| `deadline_exceeded` | `true` se o prazo total estourou. |
+| `elapsed_ms` | Duração do crawl. |
+
+`isError` só é `true` quando nenhuma página foi salva.
 
 ## Segurança e conteúdo não confiável
 

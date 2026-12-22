@@ -19,6 +19,8 @@ export interface ConvertHtmlOptions {
   includeSelector?: string;
   /** Elementos removidos antes da limpeza e da extração, em qualquer modo. */
   excludeSelectors?: string[];
+  /** Coleta os links (em ConvertedPage.links) sem anexar a seção "## Links da página" (usado pelo crawl). */
+  collectLinks?: boolean;
 }
 
 /** Contexto de conversão: resolve URLs relativas contra `baseUrl`; fragmentos (`#x`) ficam como estão. */
@@ -58,7 +60,7 @@ export function convertHtml(
   cleanDom(doc);
   const ctx = makeConvertContext(meta.baseUrl);
   // "Todos os links da página": coletados do body inteiro, antes de a extração remover nav/footer.
-  const links = opts.includeLinks ? collectLinks(doc.body, ctx.resolveUrl) : [];
+  const links = opts.includeLinks || opts.collectLinks ? collectLinks(doc.body, ctx.resolveUrl) : [];
   let root: Element;
   if (selectors.includeSelector !== undefined) {
     // Escolha explícita do usuário: sem Readability, sem remoção de chrome (selectIncluded valida o conteúdo).
@@ -69,7 +71,7 @@ export function convertHtml(
   }
 
   let md = ensureSingleH1(convertToMarkdown(root, ctx), meta.title);
-  if (links.length > 0) {
+  if (opts.includeLinks && links.length > 0) {
     md = `${md.trimEnd()}\n\n${renderLinksSection(links)}`;
   }
   return { meta, body: postProcess(md), links, source: "html" };
@@ -87,6 +89,7 @@ export function runConvertRequest(req: ConvertRequest): ConvertOutput {
     {
       mode: req.mode,
       includeLinks: req.includeLinks,
+      collectLinks: req.collectLinks === true,
       includeSelector: req.includeSelector,
       excludeSelectors: req.excludeSelectors,
     },

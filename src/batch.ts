@@ -23,8 +23,9 @@ export const SAVE_FAILED_MESSAGE = "Convertida, mas não foi possível salvar o 
  * Executa `worker` sobre `items` com no máximo `limit` execuções simultâneas, gravando cada
  * resultado em `results[índice]` (ordem de entrada; posições não concluídas ficam `undefined`).
  * Depois de `isStopped()` nenhuma nova execução começa e conclusões tardias são descartadas.
+ * Exportada para o crawl (src/crawl/crawl.ts), que converte cada nível com o mesmo pool.
  */
-async function runPool<T, R>(
+export async function runPool<T, R>(
   items: T[],
   limit: number,
   worker: (item: T) => Promise<R>,
