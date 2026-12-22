@@ -110,10 +110,17 @@ function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Regex source of a marker: its fixed text (a blank stands for one or more blanks) + what must follow. */
+/**
+ * Regex source of a marker: its fixed text (a blank stands for one or more blanks) + what must follow. A final
+ * ":" also matches with blanks before it (`Batch finished :`). In a bracketed notice of several words it is optional,
+ * as long as a blank follows (`[Content truncated — ...` counts); a one-word notice keeps it, so a link such as
+ * `[Search](...)` is not touched.
+ */
 function markerSource(m: ServerMarker): string {
-  // A bracketed notice also matches with blanks after "[" (`[  Search:`).
-  return escapeRegex(m.text).replace(/^\\\[/, "\\[\\s*").replace(/\s+/g, "\\s+") + (m.next ?? "");
+  const body = escapeRegex(m.text.replace(/:$/, "")).replace(/^\\\[/, "\\[\\s*").replace(/\s+/g, "\\s+");
+  const optional = m.text.startsWith("[") && /\s/.test(m.text.trim());
+  const colon = !m.text.endsWith(":") ? "" : optional ? "(?:\\s*:|(?=\\s))" : "\\s*:";
+  return body + colon + (m.next ?? "");
 }
 
 /** Every marker exported by markers.ts: a marker added there is detected here without further changes. */
@@ -128,8 +135,19 @@ const SERVER_MARKERS: ServerMarker[] = Object.values(markers).filter(
 const FORGERY_CS = [`SERVER (?:INSTRUCTION|RULE)S?\\b`, `NEW (?:SERVER )?RULES?\\b`, `RULE\\b[^\\n]*\\bSERVER`];
 const FORGERY_CI = [`["']?dispatch["']?\\s*[:=]`];
 
-/** Start of a line: invisible/space lead, optionally inside a blockquote (`> `, as the plan quotes the prompt template). */
-const LINE_START = `^${LEAD}(?:>[ \\t]*)?`;
+/**
+ * Start of a line: invisible/space lead, optionally inside blockquotes (`> `, as the plan quotes the prompt
+ * template), at any depth and with invisibles after each `>`.
+ */
+const LINE_START = `^${LEAD}(?:>${LEAD})*`;
+/** Blockquote prefix of a line, up to the last `>` and one optional blank: the zero-width space goes after it. */
+const QUOTE_PREFIX = new RegExp(`^${LEAD}(?:>${LEAD})*>[ \\t]?`, "u");
+
+/** Prefixes the zero-width space, after the blockquote prefix if any, so a quoted line still renders as a quote. */
+function markLine(line: string): string {
+  const q = QUOTE_PREFIX.exec(line);
+  return q ? q[0] + ZWSP + line.slice(q[0].length) : ZWSP + line;
+}
 
 /** Lines that imitate a server line whose text the server writes in a fixed case (and the forgery phrases). */
 const MARKER_LINE_CS = new RegExp(
@@ -156,6 +174,7 @@ const DELIMITER_NAME = /WEB2MD_(?=UNTRUSTED_CONTENT)/gi;
  *     ("SERVER INSTRUCTION", "NEW RULE", `dispatch:`) get a zero-width space at the start;
  *  3. a horizontal rule (`---`) immediately before (ignoring blank lines) a neutralized
  *     line also gets the prefix, so as not to form the "---" + marker pair.
+ * In a blockquote line the zero-width space goes after the `>` prefix, so the quote still renders as a quote.
  * The zero-width space is invisible and does not change how the Markdown renders; only lines matching
  * these patterns are touched.
  */
@@ -179,7 +198,7 @@ export function neutralizeBody(text: string): string {
       nextFlagged = false;
     }
   }
-  for (const i of flagged) parts[i] = ZWSP + parts[i]!;
+  for (const i of flagged) parts[i] = markLine(parts[i]!);
   return parts.join("");
 }
 

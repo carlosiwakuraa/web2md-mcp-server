@@ -11,7 +11,10 @@
  */
 import { isJsWhitespace } from "../text-util.js";
 import { foldText, plainText, type HeadingInfo } from "./outline.js";
-import { NO_SEARCH_RESULTS, SEARCH_NOTICE, SEARCH_RESULT } from "../markers.js";
+import { NO_SEARCH_RESULTS, SEARCH_NOTICE } from "../markers.js";
+
+/** Start of each result header. Written inside the envelope, so it is not a server marker (see markers.ts). */
+const RESULT_HEADER_START = "[Result";
 import { nextFenceState, type FenceState } from "./postprocess.js";
 
 /** BM25 parameters. */
@@ -250,7 +253,7 @@ export interface RenderedSearch {
 /** Line that precedes each result: position, heading path and offsets in the full document. */
 export function resultHeader(i: number, total: number, r: RankedChunk, base: number): string {
   const path = r.path.length > 0 ? r.path.join(PATH_SEPARATOR) : r.label;
-  return `${SEARCH_RESULT.text} ${i} of ${total}: ${path} — offset ${r.start + base}–${r.end + base}]`;
+  return `${RESULT_HEADER_START} ${i} of ${total}: ${path} — offset ${r.start + base}–${r.end + base}]`;
 }
 
 const RESULT_SEPARATOR = "\n\n---\n\n";

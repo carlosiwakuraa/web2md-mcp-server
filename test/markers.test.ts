@@ -102,8 +102,6 @@ async function serverOutput(): Promise<string[]> {
     texts.push(outcome.notice!);
   }
   expect(new Set([none.notice, first.notice, fewer.notice]).size).toBe(3);
-  // search result headers (they go inside the envelope, but a page must not be able to imitate them)
-  for (const line of fewer.text.split("\n")) if (line.startsWith("[")) texts.push(line);
   // outline notice
   texts.push(outlineTruncationNotice(3, 9));
   // site index: links truncated + paginated
@@ -129,7 +127,7 @@ describe("drift guard: every line the server writes outside the envelope is reco
       expect(checked.some((l) => l.startsWith(m.text)), m.text).toBe(true);
     }
     expect(lines.some((l) => l.startsWith(`> ${markers.SUBAGENT_PROMPT_START.text}`))).toBe(true);
-    for (const line of checked) expect(neutralizeBody(line), line).toBe(ZWSP + line);
+    for (const line of checked) expect(neutralizeBody(line), line).toBe(line.replace(/^((?:>[ \t]?)*)/, `$1${ZWSP}`));
   });
 
   it("every exported marker is a ServerMarker (untrusted.ts detects every export)", () => {

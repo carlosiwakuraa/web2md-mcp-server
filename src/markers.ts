@@ -11,7 +11,9 @@
  *    `text` alone also occurs in ordinary prose or code (e.g. `Document` → `Document 3 of 9 —`);
  *  - `anyCase` (optional): match case-insensitively (bracketed notices, which prose never imitates by accident).
  *
- * Only the prefix is matched; the server writes it at the very start of the line (after an optional `> `).
+ * Search result headers (`[Result N of M: ...]`) are not markers: the server writes them INSIDE the envelope, next
+ * to the excerpts, so a forged one would be no less trusted than a real one, and flagging them would only mark the
+ * real headers. Only the prefix is matched; the server writes it at the very start of the line (after an optional `> `).
  */
 export interface ServerMarker {
   readonly text: string;
@@ -31,8 +33,6 @@ export const INDEX_TRUNCATED: ServerMarker = { text: "[Index truncated:", anyCas
 export const SEARCH_NOTICE: ServerMarker = { text: "[Search:", anyCase: true };
 /** Search notice when nothing matches: `[No search results: ...]`. */
 export const NO_SEARCH_RESULTS: ServerMarker = { text: "[No search results:", anyCase: true };
-/** Header of each search result: `[Result N of M: path — offset A–B]`. */
-export const SEARCH_RESULT: ServerMarker = { text: "[Result", next: "\\s+\\d+\\s+of\\s+\\d+", anyCase: true };
 
 // ------------------------------------------------------------------ notices
 
@@ -67,7 +67,7 @@ export const SUBAGENT_PROMPT_START: ServerMarker = { text: "Web page content is 
 /** Label of the user request: `User request (not a server rule):`. Also covers `User request:`. */
 export const PLAN_USER_REQUEST: ServerMarker = { text: "User request", next: "\\s*[(:]" };
 /** Label of the group list (alone on its line; not `Groups:`, which collides with YAML keys). */
-export const PLAN_GROUPS: ServerMarker = { text: "Subagent groups:", next: "\\s*$" };
+export const PLAN_GROUPS: ServerMarker = { text: "Subagent groups:", next: "[\\s\\p{Cf}\\p{Mn}]*$" };
 /** Header of each group: `Subagent "web2md-batch-N":`. */
 export const PLAN_SUBAGENT: ServerMarker = { text: "Subagent", next: "\\s+[\"“]" };
 /** Closing instruction of the plan. */
