@@ -2,7 +2,7 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
-## v1.6.0 (em desenvolvimento)
+## v1.6.0
 
 - **Cache local com revalidação HTTP:** paginar com `start_index` ou pedir `outline` e depois `section` não baixa mais a mesma página a cada chamada. A resposta HTTP bruta fica em `<pasta de saída>/.cache/` (0700, gravação atômica) por `WEB2MD_CACHE_TTL_SECONDS` (padrão 600 s; `0` desliga); depois disso o servidor revalida com `If-None-Match`/`If-Modified-Since`. Respeita `Cache-Control: no-store`/`no-cache`, aplica a política de rede antes de servir do cache e limita o total com `WEB2MD_CACHE_MAX_MB`. Parâmetro novo `cache` (`"use"`, `"refresh"`, `"bypass"`) e campo `cache` no `structuredContent` (ver [Cache local](README.md#cache-local)).
 - **Busca dentro da página (`query`):** devolve só os trechos mais relevantes de uma página longa (cada heading até o próximo, ranqueados por BM25 sem diferenciar caixa nem acentos, com peso extra para o heading), cada um com o caminho de headings, e `matches` no `structuredContent`. `max_results` (padrão 3) define quantos; com `section`, a busca fica restrita à seção (ver [Busca dentro da página](README.md#busca-dentro-da-página-query)).
