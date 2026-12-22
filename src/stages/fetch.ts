@@ -76,15 +76,49 @@ const DOMAIN_RULES: DomainRule[] = [
   },
 ];
 
-function findRewrite(url: URL): URL | null {
+/** URL alternativa tentada antes da original; `textOnly` restringe a resposta a Markdown/text/plain. */
+interface Alternative {
+  url: URL;
+  textOnly: boolean;
+}
+
+/**
+ * Variantes `.md` de uma URL (prefer_markdown): `/a/b` -> `/a/b.md`; `/a/b/` -> `/a/b/index.md` e
+ * `/a/b.md`; URL que já termina em `.md` não tem variante. A query é preservada e o fragmento descartado.
+ */
+export function markdownVariants(url: URL): URL[] {
+  const path = url.pathname;
+  if (path.toLowerCase().endsWith(".md")) return [];
+  const make = (pathname: string) => {
+    const next = new URL(url.href);
+    next.pathname = pathname;
+    next.hash = "";
+    return next;
+  };
+  if (!path.endsWith("/")) return [make(`${path}.md`)];
+  const trimmed = path.replace(/\/+$/, "");
+  return trimmed === "" ? [make("/index.md")] : [make(`${trimmed}/index.md`), make(`${trimmed}.md`)];
+}
+
+/** Alternativas a tentar antes da URL original: regras de domínio e, com prefer_markdown, as variantes `.md`. */
+function findAlternatives(url: URL, preferMarkdown: boolean): Alternative[] {
+  const out: Alternative[] = [];
   const host = url.hostname.toLowerCase();
   for (const rule of DOMAIN_RULES) {
     if (host === rule.host || host.endsWith(`.${rule.host}`)) {
       const alt = rule.rewrite(url);
-      if (alt) return alt;
+      if (alt) {
+        out.push({ url: alt, textOnly: false });
+        break;
+      }
     }
   }
-  return null;
+  if (preferMarkdown) {
+    for (const variant of markdownVariants(url)) {
+      if (!out.some((a) => a.url.href === variant.href)) out.push({ url: variant, textOnly: true });
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ utilitários
@@ -120,6 +154,18 @@ class NetworkFailure extends Web2mdError {
   ) {
     super(base.code, base.message);
   }
+}
+
+/**
+ * Falha "definitiva" de uma URL alternativa, que autoriza cair para a próxima: HTTP 4xx que não é
+ * repetido (429 esgotado não conta: é o mesmo host) ou content-type não suportado. Rede, timeout,
+ * bloqueio da política de rede e 5xx nunca contam.
+ */
+export function isDefinitiveMiss(err: unknown): boolean {
+  return (
+    (err instanceof HttpFailure && err.status >= 400 && err.status < 500 && !RETRY_STATUS_CODES.includes(err.status)) ||
+    (err instanceof Web2mdError && err.code === "UNSUPPORTED_CONTENT_TYPE")
+  );
 }
 
 /** Teto aplicado ao Retry-After lido (valores absurdos viram um número finito). */
@@ -385,7 +431,12 @@ interface FetchContext {
   random: () => number;
   /** Revalidação de uma entrada do cache (requisição condicional). */
   validators?: Validators;
+  /** Só Markdown e text/plain (que não pareça HTML); HTML vira content-type não suportado. */
+  textOnly: boolean;
 }
+
+/** Accept das buscas que só aceitam texto (variante .md, llms.txt). */
+const TEXT_ONLY_ACCEPT = "text/markdown, text/plain;q=0.9";
 
 /** Status de redirect seguidos manualmente (cada salto é validado antes de ser requisitado). */
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
@@ -408,13 +459,28 @@ type RawFetch =
       etag: string | null;
       lastModified: string | null;
       cacheControl: string | null;
+      /** Veio de uma busca só-texto: decodificar sempre como Markdown. */
+      textOnly: boolean;
+      /** URL pedida, quando a resposta veio de uma URL alternativa (variante .md). */
+      requestedUrl?: string;
     }
-  | { notModified: true; finalUrl: string; cacheControl: string | null };
+  | { notModified: true; finalUrl: string; cacheControl: string | null; requestedUrl?: string };
 
 /** Decodifica a resposta bruta (da rede ou do cache) no FetchResult. */
-function decodeRaw(finalUrl: string, contentType: string | null, body: Buffer): FetchResult {
+function decodeRaw(
+  finalUrl: string,
+  contentType: string | null,
+  body: Buffer,
+  textOnly: boolean,
+  requestedUrl?: string | null,
+): FetchResult {
+  const extra = requestedUrl ? { requestedUrl } : {};
+  return { ...decodeBody(finalUrl, contentType, body, textOnly), ...extra };
+}
+
+function decodeBody(finalUrl: string, contentType: string | null, body: Buffer, textOnly: boolean): FetchResult {
   const { type, charset } = parseContentType(contentType);
-  if (type === "text/markdown" || type === "text/x-markdown") {
+  if (textOnly || type === "text/markdown" || type === "text/x-markdown") {
     return { kind: "native-markdown", finalUrl, markdown: decodeText(body, charset, false) };
   }
   return { kind: "html", finalUrl, html: decodeText(body, charset, true) };
@@ -431,7 +497,10 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
     for (let hops = 0; ; hops++) {
       checkDestination(current, ctx.policy);
       proxy = selectProxy(current, ctx.proxyEnv);
-      const headers: Record<string, string> = { Accept: ACCEPT_HEADER, "User-Agent": USER_AGENT };
+      const headers: Record<string, string> = {
+        Accept: ctx.textOnly ? TEXT_ONLY_ACCEPT : ACCEPT_HEADER,
+        "User-Agent": USER_AGENT,
+      };
       const v = ctx.validators;
       conditional = !!v && current.href === v.finalUrl && (v.etag !== null || v.lastModified !== null);
       if (conditional && v) {
@@ -488,6 +557,25 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
     const { type } = parseContentType(contentType);
     const isMarkdown = type === "text/markdown" || type === "text/x-markdown";
     const isHtmlType = type === "text/html" || type === "application/xhtml+xml";
+    if (ctx.textOnly) {
+      // Só nesta busca explícita text/plain é aceito; HTML (inclusive soft 404) e tipo ausente, não.
+      if (!isMarkdown && type !== "text/plain") {
+        await res.body?.cancel().catch(() => undefined);
+        throw errors.unsupportedContentType(type, url);
+      }
+      const text = await readBody(res, url, ctx.maxBodyBytes);
+      if (looksLikeHtml(text)) throw errors.unsupportedContentType(`${type} (corpo HTML)`, url);
+      return {
+        notModified: false,
+        finalUrl,
+        contentType,
+        body: text,
+        etag: res.headers.get("etag"),
+        lastModified: res.headers.get("last-modified"),
+        cacheControl: res.headers.get("cache-control"),
+        textOnly: true,
+      };
+    }
     if (type && !isMarkdown && !isHtmlType) {
       await res.body?.cancel().catch(() => undefined);
       throw errors.unsupportedContentType(type, url);
@@ -506,6 +594,7 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
       etag: res.headers.get("etag"),
       lastModified: res.headers.get("last-modified"),
       cacheControl: res.headers.get("cache-control"),
+      textOnly: false,
     };
   } catch (err) {
     throw mapError(err, url, ctx.totalMs, proxy, ctx.proxyEnv, ctx.policy);
@@ -566,6 +655,11 @@ export interface FetchPageOptions extends FetchOptions {
   now?: () => number;
   /** Só para testes: resolvedor de DNS e classificador de IPs resolvidos da política de rede. */
   netHooks?: PolicyHooks;
+  /**
+   * Opção estreita (web2md_site_index): aceita só Markdown e text/plain que não pareça HTML. O padrão
+   * continua recusando text/plain. Desliga as URLs alternativas.
+   */
+  textOnly?: boolean;
 }
 
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -582,13 +676,13 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
   if (!cacheEnabled(cache)) {
     const raw = await fetchNetwork(url, opts, proxyEnv, policy, now, maxBytes, undefined);
     if (raw.notModified) throw errors.network(url.href, "resposta 304 inesperada");
-    const result = decodeRaw(raw.finalUrl, raw.contentType, raw.body);
+    const result = decodeRaw(raw.finalUrl, raw.contentType, raw.body, raw.textOnly, raw.requestedUrl);
     return cache ? { ...result, cache: "bypass" } : result;
   }
 
   // A política de rede vale antes de qualquer uso do cache: um host bloqueado depois do fetch não é servido.
   checkDestination(url, policy);
-  const key = cacheKey(url);
+  const key = cacheKey(url, opts.textOnly ? "text" : opts.preferMarkdown ? "prefer-md" : "");
   const entry = await readCacheEntry(cache.dir, key, maxBytes);
   if (entry && cache.mode === "use" && isFresh(entry.meta, cache.ttlMs, now())) {
     let finalUrl: URL | null = null;
@@ -599,7 +693,9 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
     }
     if (finalUrl) {
       await assertCachedDestinationAllowed([url, finalUrl], policy, proxyEnv);
-      return { ...decodeRaw(entry.meta.final_url, entry.meta.content_type, entry.body), cache: "hit", fetchedAt: entry.meta.stored_at };
+      const m = entry.meta;
+      const decoded = decodeRaw(m.final_url, m.content_type, entry.body, m.text_only === true, m.requested_url);
+      return { ...decoded, cache: "hit", fetchedAt: m.stored_at };
     }
   }
 
@@ -617,7 +713,9 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
         logCacheError,
       );
     }
-    return { ...decodeRaw(entry.meta.final_url, entry.meta.content_type, entry.body), cache: "revalidated" };
+    const m = entry.meta;
+    const requested = raw.requestedUrl ?? m.requested_url;
+    return { ...decodeRaw(m.final_url, m.content_type, entry.body, m.text_only === true, requested), cache: "revalidated" };
   }
   if (raw.notModified) throw errors.network(url.href, "resposta 304 inesperada");
 
@@ -634,12 +732,14 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
         last_modified: raw.lastModified,
         cache_control: raw.cacheControl,
         stored_at: now(),
+        text_only: raw.textOnly,
+        requested_url: raw.requestedUrl ?? null,
       },
       raw.body,
       now(),
     ).catch(logCacheError);
   }
-  return { ...decodeRaw(raw.finalUrl, raw.contentType, raw.body), cache: "miss" };
+  return { ...decodeRaw(raw.finalUrl, raw.contentType, raw.body, raw.textOnly, raw.requestedUrl), cache: "miss" };
 }
 
 function logCacheError(err: unknown): void {
@@ -677,24 +777,23 @@ async function fetchNetwork(
     sleep: opts.sleep ?? realSleep,
     random: opts.random ?? Math.random,
     validators,
+    textOnly: opts.textOnly === true,
   };
 
-  const alt = findRewrite(url);
-  if (alt) {
+  const alternatives = opts.textOnly ? [] : findAlternatives(url, opts.preferMarkdown === true);
+  if (alternatives.length === 0) return fetchWithRetry(url, ctx);
+  // As alternativas dividem o orçamento da chamada; só uma falha definitiva cai para a próxima.
+  for (const alt of alternatives) {
     try {
-      return await fetchWithRetry(alt, ctx);
+      const result = await fetchWithRetry(alt.url, { ...ctx, textOnly: alt.textOnly });
+      const requested = new URL(url.href);
+      requested.hash = "";
+      return { ...result, requestedUrl: requested.href };
     } catch (err) {
       // 429 (e demais status já retentados) esgotados não caem para a URL original: é o mesmo host.
-      const fallbackable =
-        (err instanceof HttpFailure &&
-          err.status >= 400 &&
-          err.status < 500 &&
-          !RETRY_STATUS_CODES.includes(err.status)) ||
-        (err instanceof Web2mdError && err.code === "UNSUPPORTED_CONTENT_TYPE");
-      if (!fallbackable) throw err;
+      if (!isDefinitiveMiss(err)) throw err;
     }
-    // O fallback tem orçamento próprio (totalMs segue como teto por URL).
-    return fetchWithRetry(url, { ...ctx, deadline: now() + totalMs });
   }
-  return fetchWithRetry(url, ctx);
+  // O fallback tem orçamento próprio (totalMs segue como teto por URL).
+  return fetchWithRetry(url, { ...ctx, deadline: now() + totalMs });
 }

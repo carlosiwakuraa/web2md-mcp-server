@@ -127,6 +127,11 @@ export async function runPipeline(
 ): Promise<PipelineResult> {
   // Validação de combinações antes de qualquer requisição (erro claro, sem gastar rede).
   if (input.query !== undefined) assertSearchCombination(input);
+  return withRequestSlot(() => runPipelineUnlimited(input, fetchOpts, runOpts), runOpts);
+}
+
+/** Executa `fn` ocupando uma vaga do semáforo global de requisições (também usado por web2md_site_index). */
+export async function withRequestSlot<T>(fn: () => Promise<T>, runOpts: RunOptions = {}): Promise<T> {
   const limiter = runOpts.requestLimiter ?? defaultRequestLimiter;
   let release: () => void;
   try {
@@ -136,7 +141,7 @@ export async function runPipeline(
     throw err;
   }
   try {
-    return await runPipelineUnlimited(input, fetchOpts, runOpts);
+    return await fn();
   } finally {
     release();
   }
@@ -147,7 +152,10 @@ async function runPipelineUnlimited(
   fetchOpts: FetchOptions | undefined,
   runOpts: RunOptions,
 ): Promise<PipelineResult> {
-  const fetched = await fetchPage(input.url, withCacheOptions(fetchOpts, input.cache));
+  const fetched = await fetchPage(
+    input.url,
+    withCacheOptions(input.prefer_markdown ? { ...fetchOpts, preferMarkdown: true } : fetchOpts, input.cache),
+  );
   if (runOpts.signal?.aborted) throw conversionErrors.aborted();
 
   // Seção: `section` é estrito (erro se não casar); o fragmento da URL é leniente (ignorado se não casar,
@@ -174,6 +182,7 @@ async function runPipelineUnlimited(
     headings = out.headings ?? [];
     fm = {
       url: fetched.finalUrl,
+      requested_url: fetched.requestedUrl,
       title: firstH1(body),
       fetched_at: fetchedAt,
       source: "native-markdown",
@@ -196,6 +205,7 @@ async function runPipelineUnlimited(
     headings = out.headings ?? [];
     fm = {
       url: page.meta.url,
+      requested_url: fetched.requestedUrl,
       canonical: page.meta.canonical,
       title: page.meta.title,
       description: page.meta.description,

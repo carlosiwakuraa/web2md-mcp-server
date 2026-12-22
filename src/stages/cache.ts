@@ -128,6 +128,10 @@ export interface CacheEntryMeta {
   /** Momento (ms) do fetch ou da última revalidação. */
   stored_at: number;
   body_bytes: number;
+  /** Resposta de uma busca só-texto (variante .md, llms.txt): decodificada sempre como Markdown. */
+  text_only?: boolean;
+  /** URL pedida, quando o conteúdo veio de uma URL alternativa (variante .md). */
+  requested_url?: string | null;
 }
 
 export interface CacheEntry {
@@ -135,11 +139,14 @@ export interface CacheEntry {
   body: Buffer;
 }
 
-/** Chave do cache: a URL pedida, normalizada pelo parser de URL e sem o fragmento. */
-export function cacheKey(url: URL): string {
+/**
+ * Chave do cache: a URL pedida, normalizada pelo parser de URL e sem o fragmento. `variant` separa buscas
+ * que aceitam respostas diferentes para a mesma URL (prefer_markdown, só-texto), para uma não servir a outra.
+ */
+export function cacheKey(url: URL, variant = ""): string {
   const u = new URL(url.href);
   u.hash = "";
-  return u.href;
+  return variant ? `${variant} ${u.href}` : u.href;
 }
 
 function entryPath(dir: string, key: string): string {
@@ -229,6 +236,8 @@ export async function readCacheEntry(dir: string, key: string, maxBodyBytes: num
         cache_control: typeof meta.cache_control === "string" ? meta.cache_control : null,
         stored_at: meta.stored_at,
         body_bytes: body.length,
+        text_only: meta.text_only === true,
+        requested_url: typeof meta.requested_url === "string" ? meta.requested_url : null,
       },
       body: Buffer.from(body),
     };

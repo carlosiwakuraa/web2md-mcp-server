@@ -23,6 +23,14 @@ export const CacheModeSchema = z
     'Cache local da resposta HTTP. "use" (padrão): dentro do TTL reaproveita a página já baixada sem rede (paginar com start_index ou pedir outline/section em sequência não baixa de novo); depois do TTL revalida com o servidor. "refresh": sempre revalida com o servidor antes de usar. "bypass": ignora o cache e não grava. Use "refresh" ou "bypass" quando o usuário pedir a versão mais recente da página.',
   );
 
+/** prefer_markdown, compartilhado pela tool de URL única e pela de lote. */
+export const preferMarkdown = z
+  .boolean()
+  .default(false)
+  .describe(
+    'Se true, tenta antes a versão Markdown que o próprio site publica (/a/b -> /a/b.md; /a/b/ -> /a/b/index.md e /a/b.md). Só é aceita se vier como Markdown (text/markdown ou text/plain que não seja HTML); senão (404, HTML etc.) a URL pedida é convertida normalmente. Quando a variante é usada, o frontmatter traz source: native-markdown, url com a variante e requested_url com a URL pedida. Padrão false.',
+  );
+
 export const InputSchema = z
   .object({
     url: httpUrl.describe(
@@ -92,6 +100,7 @@ export const InputSchema = z
         `Com query: máximo de trechos devolvidos (1–${MAX_MAX_RESULTS}, padrão ${DEFAULT_MAX_RESULTS}), em ordem de relevância. Se não couberem em max_chars, vêm menos trechos, com um aviso. Ignorado sem query.`,
       ),
     ...selectorFields("single"),
+    prefer_markdown: preferMarkdown,
   })
   .strict();
 // As combinações inválidas de query (com outline ou start_index > 0) são checadas em runPipeline, antes de

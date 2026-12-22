@@ -73,6 +73,10 @@
     {
       "name": "web2md_fetch_markdown_batch",
       "description": "Converte de 1 a 20 URLs de uma vez, com falha isolada por URL."
+    },
+    {
+      "name": "web2md_site_index",
+      "description": "Lê o llms.txt do site e devolve o índice de páginas da documentação."
     }
   ],
   "tools_generated": false,

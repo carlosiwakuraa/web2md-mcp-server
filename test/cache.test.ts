@@ -446,3 +446,47 @@ describe("cache de respostas: pipeline", () => {
     expect((await runPipeline(input(), { fetchImpl })).cache).toBe("bypass");
   });
 });
+
+describe("cache com prefer_markdown e buscas só-texto", () => {
+  const md = "# Página\n\nConteúdo nativo.\n";
+
+  it("hit da variante .md em text/plain volta como Markdown e mantém requested_url", async () => {
+    const { calls, fetchImpl } = sequence([() => new Response(md, { headers: { "content-type": "text/plain; charset=utf-8" } })]);
+    const opts = (cache: CacheOptions) => ({
+      fetchImpl,
+      cache,
+      preferMarkdown: true,
+      env: {} as NodeJS.ProcessEnv,
+      now: () => clock,
+      sleep: async () => undefined,
+    });
+    const first = await fetchPage("https://ex.com/docs/a", opts(cacheOpts()));
+    expect(first.cache).toBe("miss");
+    expect(first.kind).toBe("native-markdown");
+    expect(first.requestedUrl).toBe("https://ex.com/docs/a");
+    const second = await fetchPage("https://ex.com/docs/a", opts(cacheOpts()));
+    expect(calls).toHaveLength(1);
+    expect(second.cache).toBe("hit");
+    expect(second.kind).toBe("native-markdown");
+    expect(second.finalUrl).toBe("https://ex.com/docs/a.md");
+    expect(second.requestedUrl).toBe("https://ex.com/docs/a");
+  });
+
+  it("entrada de prefer_markdown não é servida para a busca normal da mesma URL", async () => {
+    const { calls, fetchImpl } = sequence([
+      () => new Response(md, { headers: { "content-type": "text/markdown" } }),
+      ok(html("versão HTML")),
+    ]);
+    await fetchPage("https://ex.com/docs/a", {
+      fetchImpl,
+      cache: cacheOpts(),
+      preferMarkdown: true,
+      env: {} as NodeJS.ProcessEnv,
+      now: () => clock,
+    });
+    const normal = await get("https://ex.com/docs/a", fetchImpl);
+    expect(calls).toHaveLength(2);
+    expect(normal.kind).toBe("html");
+    expect(normal.cache).toBe("miss");
+  });
+});
