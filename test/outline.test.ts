@@ -73,9 +73,18 @@ describe("parseHeadings", () => {
     expect(sliceSection(md, hs[1]!)).toBe("## Real\n\nok\n");
   });
 
+  it("heading sem texto não rouba o slug de um heading real chamado 'Section'", () => {
+    const md = "# Title\n\n## [](#x)\n\nicon body\n\n## Section\n\nreal body\n";
+    const hs = parseHeadings(md);
+    expect(hs.map((h) => h.slug)).toEqual(["title", "-untitled", "section"]);
+    expect(resolveSection(hs, "Section").start).toBe(md.indexOf("## Section"));
+    expect(resolveSection(hs, "section").start).toBe(md.indexOf("## Section"));
+    expect(matchFragment(hs, "#section")?.start).toBe(md.indexOf("## Section"));
+  });
+
   it("duplicados ganham sufixo -1, -2 e slugs vazios viram 'secao'", () => {
     const md = "# T\n\n## Exemplo\n\na\n\n## Exemplo\n\nb\n\n### Exemplo\n\nc\n\n## !!!\n\n## ???\n";
-    expect(parseHeadings(md).map((h) => h.slug)).toEqual(["t", "exemplo", "exemplo-1", "exemplo-2", "section", "section-1"]);
+    expect(parseHeadings(md).map((h) => h.slug)).toEqual(["t", "exemplo", "exemplo-1", "exemplo-2", "-untitled", "-untitled-1"]);
   });
 
   it("slug sufixado não colide com heading literal igual", () => {

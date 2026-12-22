@@ -3,6 +3,7 @@ import { escapeHeadingText } from "../rules/inline.js";
 import { escapeTrailingHashes, stripClosingHashes, trimEndSet } from "../text-util.js";
 import type { Frontmatter, LinkRecord, PageSlice } from "../types.js";
 import { safeLinkHref } from "../url-safety.js";
+import { CONTENT_TRUNCATED } from "../markers.js";
 import { SAVED_FILE_NOTICE } from "../untrusted.js";
 
 // ------------------------------------------------------------------ utilities
@@ -312,7 +313,7 @@ function chooseCut(doc: string, start: number, hardEnd: number, maxChars: number
 
 /** Continuation marker appended to the truncated response (stays OUTSIDE the untrusted content envelope). */
 export function truncationMarker(startIndex: number, cut: number, total: number): string {
-  return `\n\n---\n[Content truncated: showing characters ${startIndex}–${cut} of ${total}. To continue, call again with start_index=${cut}]\n`;
+  return `\n\n---\n${CONTENT_TRUNCATED.text} showing characters ${startIndex}–${cut} of ${total}. To continue, call again with start_index=${cut}]\n`;
 }
 
 /**

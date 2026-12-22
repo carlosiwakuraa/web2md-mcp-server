@@ -8,6 +8,7 @@ import { formatLocalIso, withRequestSlot, type RunOptions } from "./pipeline.js"
 import type { SiteIndexInput } from "./schemas/site-index-input.js";
 import type { FetchPageOptions } from "./stages/fetch.js";
 import { paginate, renderDocument, truncationMarker } from "./stages/postprocess.js";
+import { INDEX_TRUNCATED } from "./markers.js";
 import { cleanPath, quoteInline, renderUntrustedResponse } from "./untrusted.js";
 
 export const SITE_INDEX_TOOL_TITLE = "Discover a site's pages (llms.txt)";
@@ -57,7 +58,7 @@ export async function handleSiteIndex(input: SiteIndexInput, deps: SiteIndexDeps
     }
 
     const linksNotice = parsed.links_truncated
-      ? `\n[Index truncated: structuredContent lists ${MAX_LLMS_LINKS} of ${parsed.total_links} links. The full text can still be paginated with start_index.]\n`
+      ? `\n${INDEX_TRUNCATED.text} structuredContent lists ${MAX_LLMS_LINKS} of ${parsed.total_links} links. The full text can still be paginated with start_index.]\n`
       : "";
 
     let text: string;

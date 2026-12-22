@@ -18,7 +18,7 @@ import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTempla
 import type { McpServer, ReadResourceResult, Resource } from "@modelcontextprotocol/server";
 import { DEFAULT_MAX_CHARS, MAX_SAVED_DOC_BYTES, TOOL_NAME } from "./constants.js";
 import { defaultOutputDir, resolveOutputDir } from "./output.js";
-import { LEGACY_SAVED_FILE_NOTICE, SAVED_FILE_NOTICE, sanitizeInline } from "./untrusted.js";
+import { SAVED_FILE_NOTICE, sanitizeInline } from "./untrusted.js";
 
 export const SAVED_RESOURCE_SCHEME = "web2md://saved/";
 export const SAVED_RESOURCE_TEMPLATE = `${SAVED_RESOURCE_SCHEME}{name}`;
@@ -170,14 +170,25 @@ export function parseSavedFrontmatter(text: string): SavedFrontmatter {
 }
 
 /**
- * Ensures the untrusted content notice is in the document read. Files written by the server already have
- * `SAVED_FILE_NOTICE` (HTML comment, invisible in rendered Markdown) right after the frontmatter, or
- * `LEGACY_SAVED_FILE_NOTICE` if an earlier version wrote them; if both are missing (old or edited file), the
- * current notice is inserted in the same place, without changing the rest of the Markdown.
+ * The server writes `SAVED_FILE_NOTICE` (an HTML comment, invisible in rendered Markdown) as the first line after
+ * the frontmatter. It is recognized by its position and its `<!-- web2md:` prefix, never by its wording, so files
+ * written by any version count as already having it (earlier versions wrote it in Portuguese).
+ */
+const NOTICE_LINE = /^<!-- web2md:[^\r\n]*-->[ \t]*$/;
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+
+/** First non-blank line of `text` from `from` onwards. */
+function firstLine(text: string, from: number): string {
+  return text.slice(from).replace(/^(?:[ \t]*\r?\n)+/, "").split(/\r?\n/, 1)[0] ?? "";
+}
+
+/**
+ * Ensures the untrusted-content notice in the document read: if it is missing where the server puts it (an old or
+ * edited file), it is inserted there, without changing the rest of the Markdown.
  */
 export function withUntrustedNotice(text: string): string {
-  if (text.includes(SAVED_FILE_NOTICE) || text.includes(LEGACY_SAVED_FILE_NOTICE)) return text;
-  const m = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
+  const m = FRONTMATTER.exec(text);
+  if (NOTICE_LINE.test(firstLine(text, m ? m[0].length : 0))) return text;
   if (!m) return `${SAVED_FILE_NOTICE}\n\n${text}`;
   const head = m[0].endsWith("\n") ? m[0] : `${m[0]}\n`;
   return `${head}\n${SAVED_FILE_NOTICE}\n\n${text.slice(m[0].length).replace(/^(?:\r?\n)+/, "")}`;

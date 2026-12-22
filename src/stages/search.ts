@@ -11,6 +11,7 @@
  */
 import { isJsWhitespace } from "../text-util.js";
 import { foldText, plainText, type HeadingInfo } from "./outline.js";
+import { NO_SEARCH_RESULTS, SEARCH_NOTICE, SEARCH_RESULT } from "../markers.js";
 import { nextFenceState, type FenceState } from "./postprocess.js";
 
 /** BM25 parameters. */
@@ -249,7 +250,7 @@ export interface RenderedSearch {
 /** Line that precedes each result: position, heading path and offsets in the full document. */
 export function resultHeader(i: number, total: number, r: RankedChunk, base: number): string {
   const path = r.path.length > 0 ? r.path.join(PATH_SEPARATOR) : r.label;
-  return `[Result ${i} of ${total}: ${path} — offset ${r.start + base}–${r.end + base}]`;
+  return `${SEARCH_RESULT.text} ${i} of ${total}: ${path} — offset ${r.start + base}–${r.end + base}]`;
 }
 
 const RESULT_SEPARATOR = "\n\n---\n\n";
@@ -322,7 +323,7 @@ export const NO_RESULT_HEADINGS = 10;
 
 /** Notice (outside the envelope) when no excerpt has score > 0. */
 export function noResultsNotice(): string {
-  return '[No search results: no excerpt contains the query terms. Use mode="outline" to see the full outline and then section="<slug>", or rephrase the query with other terms]';
+  return `${NO_SEARCH_RESULTS.text} no excerpt contains the query terms. Use mode="outline" to see the full outline and then section="<slug>", or rephrase the query with other terms]`;
 }
 
 function toMatch(r: RankedChunk, base: number): SearchMatch {
@@ -359,9 +360,9 @@ export function searchDocument(md: string, headings: HeadingInfo[], p: SearchPar
   if (out.firstTruncated) {
     const r = ranked[0]!;
     const how = r.heading ? `section="${r.heading.slug}" (with pagination)` : `start_index=${r.start + p.base}`;
-    notice = `[Search: result 1 was cut to fit in max_chars. Increase max_chars or read the whole excerpt with ${how}]`;
+    notice = `${SEARCH_NOTICE.text} result 1 was cut to fit in max_chars. Increase max_chars or read the whole excerpt with ${how}]`;
   } else if (out.shown < ranked.length) {
-    notice = `[Search: showing ${out.shown} of ${ranked.length} results because of max_chars. Increase max_chars or reduce max_results]`;
+    notice = `${SEARCH_NOTICE.text} showing ${out.shown} of ${ranked.length} results because of max_chars. Increase max_chars or reduce max_results]`;
   }
   return { text: out.text, notice, matches: ranked.slice(0, out.shown).map((r) => toMatch(r, p.base)) };
 }

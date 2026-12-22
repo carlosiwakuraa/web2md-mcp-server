@@ -8,6 +8,7 @@
 import { errors } from "../errors.js";
 import { escapeHeadingText } from "../rules/inline.js";
 import { escapeTrailingHashes, isJsWhitespace, stripClosingHashes } from "../text-util.js";
+import { OUTLINE_TRUNCATED } from "../markers.js";
 import { nextFenceState, type FenceState } from "./postprocess.js";
 
 export interface HeadingInfo {
@@ -333,6 +334,9 @@ export function foldText(s: string): string {
 }
 
 /** GitHub-style slug: lowercase, no accents, only letters/digits/hyphen/underscore. */
+/** Slug of headings without usable text. Starts with "-", which slugify strips, so no real heading can produce it. */
+export const UNTITLED_SLUG = "-untitled";
+
 export function slugify(text: string): string {
   return foldText(text)
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
@@ -441,11 +445,12 @@ export function parseHeadings(md: string): HeadingInfo[] {
     para.push(i);
   }
 
-  // Unique slugs (GitHub style: slug, slug-1, slug-2...).
+  // Unique slugs (GitHub style: slug, slug-1, slug-2...). Headings with no usable text get UNTITLED_SLUG, which
+  // slugify can never produce (it strips leading "-"), so they never take the slug of a real heading.
   const used = new Set<string>();
   const counts = new Map<string, number>();
   const headings: HeadingInfo[] = raw.map((h) => {
-    const base = slugify(h.text) || "section";
+    const base = slugify(h.text) || UNTITLED_SLUG;
     let slug = base;
     let n = counts.get(base) ?? 0;
     while (used.has(slug)) {
@@ -577,7 +582,7 @@ export function matchFragment(headings: HeadingInfo[], fragment: string): Headin
 
 /** Notice of a truncated outline (goes at the end of the outline text). */
 export function outlineTruncationNotice(shown: number, total: number): string {
-  return `[Outline truncated: showing ${shown} of ${total} headings. Use section="<slug>" on a parent section, or increase max_chars, to see the rest]`;
+  return `${OUTLINE_TRUNCATED.text} showing ${shown} of ${total} headings. Use section="<slug>" on a parent section, or increase max_chars, to see the rest]`;
 }
 
 /**

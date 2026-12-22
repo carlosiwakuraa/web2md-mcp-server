@@ -88,7 +88,7 @@ export const InputSchema = z
       .max(500)
       .optional()
       .describe(
-        'Search within the page: instead of the whole document, returns only the excerpts most relevant to these terms (each one runs from a heading to the next; BM25 ranking, case- and accent-insensitive, with extra weight for the heading text). Each excerpt is preceded by its heading path (e.g. "Installation > npm"). Use it for a specific question about a long page. With section, searches only within the section. Cannot be combined with mode="outline" or with start_index > 0.',
+        'Search within the page: instead of the whole document, returns only the excerpts most relevant to these terms (each one runs from a heading to the next; BM25 ranking, case- and accent-insensitive, with extra weight for the heading text). Each excerpt is preceded by its heading path (e.g. "Installation > npm"). Use it for a specific question about a long page. The search matches words literally and does not translate: write the terms in the language of the page (for an English page, "installation", not "instalação"), even if the user wrote the request in another language. With section, searches only within the section. Cannot be combined with mode="outline" or with start_index > 0.',
       ),
     max_results: z
       .number()

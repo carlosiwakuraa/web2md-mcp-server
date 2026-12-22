@@ -77,6 +77,10 @@
     {
       "name": "web2md_site_index",
       "description": "Reads the site's llms.txt and returns the index of documentation pages."
+    },
+    {
+      "name": "web2md_crawl",
+      "description": "Downloads several pages of a site (sitemap, llms.txt or links) and saves them as .md files."
     }
   ],
   "tools_generated": false,
