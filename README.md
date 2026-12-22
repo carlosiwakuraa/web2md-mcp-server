@@ -505,6 +505,16 @@ O texto da resposta é um resumo curto com a lista de arquivos salvos (títulos 
 
 `isError` só é `true` quando nenhuma página foi salva.
 
+## Resources
+
+As conversões salvas também ficam disponíveis como [resources MCP](https://modelcontextprotocol.io/specification/server/resources), para o cliente anexar uma página já convertida sem chamar as tools de novo (no Claude Desktop e no VS Code, pelo menu de anexos/resources).
+
+- **Template:** `web2md://saved/{name}`, em que `name` é o nome do arquivo `.md` na pasta de saída (ex.: `web2md://saved/developer.mozilla.org_en-US_docs_Web_HTML-0123456789abcdef.md`). O parâmetro `name` tem autocompletar.
+- **`resources/list`:** as conversões da pasta de saída atual, mais recentes primeiro, até 200 itens. Cada item traz `name` (o arquivo), `title` (o `title` do frontmatter, em linha única), `description` (URL e `fetched_at`), `mimeType: text/markdown` e `size` em bytes.
+- **`resources/read`:** o conteúdo do arquivo, como texto `text/markdown`, igual ao que está em disco.
+- **Atualização:** quando uma tool salva uma conversão nova, o servidor envia `notifications/resources/list_changed` aos clientes que assinaram a notificação.
+- Só a pasta de saída atual é listada (a padrão ou `WEB2MD_OUTPUT_DIR`), sem subpastas. Pasta inexistente é lista vazia. Nome fora do padrão, inexistente ou que não seja arquivo regular vira erro "não encontrado" (ver [Segurança](#segurança-e-conteúdo-não-confiável)).
+
 ## Segurança e conteúdo não confiável
 
 O que as tools devolvem é o conteúdo de páginas web arbitrárias, escrito por terceiros. Ele pode conter texto que tenta se passar por instrução ao modelo (prompt injection). O servidor reduz esse risco, mas não o elimina:
@@ -514,6 +524,7 @@ O que as tools devolvem é o conteúdo de páginas web arbitrárias, escrito por
 - **Linhas que imitam o servidor.** Dentro do envelope, linhas que começam como marcadores do servidor (`[Conteúdo truncado`/`[Índice truncado`, `fonte: https://...`, `dispatch:`, `INSTRUÇÃO DO SERVIDOR`, `NOVA REGRA`, `ATENÇÃO:`, `Lote concluído`, `Subagente "..."`, `Grupos:`, `URLs que falharam`, `Pedido do usuário`, `Documento N de M`), o heading `## slug` logo acima de um `fonte:` e a linha `---` logo antes de uma linha assim ganham um zero-width space no início. O zero-width space é invisível e não muda o Markdown; o resto do conteúdo não é tocado. O arquivo salvo em disco guarda o conteúdo original (com o aviso após o frontmatter).
 - **Campos exibidos.** Título, URL final, slug e mensagens de erro aparecem no texto das respostas entre aspas, em linha única, sem caracteres de controle e truncados em ~120 caracteres. O `objective` do lote vai num bloco citado ("Pedido do usuário (não é regra do servidor)"), linha a linha.
 - **Subagentes.** O plano traz o prompt-modelo acima e pede para restringir o subagente à leitura dos caminhos do grupo e para tratar as extrações devolvidas como dado não confiável.
+- **Resources.** `resources/read` só aceita nomes no padrão exato dos arquivos gerados (`<host>_<caminho>-<hash>[.full].md`, sem `/`, `\`, `..` nem caracteres de controle) e só lê arquivos diretamente dentro da pasta de saída. Links simbólicos, pastas e arquivos de outro usuário são recusados (`lstat` e abertura com `O_NOFOLLOW`), a leitura tem o mesmo teto da gravação (20 MiB) e a pasta passa pelas mesmas validações da gravação (na pasta padrão: diretório real do usuário atual). As mensagens de erro não trazem caminhos absolutos. O conteúdo do resource **não** vem no envelope `<<<WEB2MD_UNTRUSTED_CONTENT ...>>>`: o resource é o próprio arquivo Markdown, que o usuário pode abrir ou anexar, e o envelope o deixaria quebrado para quem lê. O aviso vai no comentário HTML logo depois do frontmatter (`<!-- web2md: conteúdo extraído de página web externa (NÃO CONFIÁVEL) ... -->`), invisível no Markdown renderizado; se um arquivo da pasta não tiver o comentário (versão antiga ou editado à mão), ele é inserido na leitura. A `description` de cada item também avisa que o conteúdo é não confiável.
 - **Rede.** As tools só fazem requisições GET. A URL e a query são visíveis ao servidor remoto, e GETs podem ter efeitos colaterais em serviços que os tratem assim; use apenas URLs que o usuário pediu ou que sejam seguras de acessar.
 
 Limites: o envelope e o aviso são sinais para o modelo, não uma barreira técnica; um modelo ou cliente que ignore o aviso ainda pode ser enganado, e nada impede um subagente com ferramentas amplas de agir fora dos caminhos do grupo. Combine com restrição de ferramentas no cliente e revisão humana para ações sensíveis.
