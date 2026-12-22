@@ -373,13 +373,18 @@ interface FetchContext {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   random: () => number;
+  /** Só em fetchTextResource: aceita APENAS estes tipos de texto (nunca HTML/Markdown) e devolve o texto cru. */
+  textResource?: TextResourceSpec;
 }
+
+/** Resultado interno de fetchOnce: o de fetchPage ou, com ctx.textResource, o texto cru. */
+type AnyFetchResult = FetchResult | ({ kind: "text" } & TextResource);
 
 /** Status de redirect seguidos manualmente (cada salto é validado antes de ser requisitado). */
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 10;
 
-async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Promise<FetchResult> {
+async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Promise<AnyFetchResult> {
   const url = target.href;
   let proxy: ProxyChoice | null = null;
   try {
@@ -392,7 +397,7 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
       const init: RequestInit & { dispatcher?: Dispatcher } = {
         method: "GET",
         redirect: "manual",
-        headers: { Accept: ACCEPT_HEADER, "User-Agent": USER_AGENT },
+        headers: { Accept: ctx.textResource?.accept ?? ACCEPT_HEADER, "User-Agent": USER_AGENT },
         signal,
       };
       if (ctx.dispatcher) init.dispatcher = ctx.dispatcher;
@@ -430,6 +435,15 @@ async function fetchOnce(target: URL, ctx: FetchContext, timeoutMs: number): Pro
     }
 
     const { type, charset } = parseContentType(res.headers.get("content-type"));
+    if (ctx.textResource) {
+      // Opção estreita (robots.txt/sitemaps do crawl): só os tipos pedidos (ou ausente), nunca HTML/Markdown.
+      if (type && !ctx.textResource.types.includes(type)) {
+        await res.body?.cancel().catch(() => undefined);
+        throw errors.unsupportedContentType(type, url);
+      }
+      const raw = await readBody(res, url, Math.min(ctx.maxBodyBytes, ctx.textResource.maxBytes));
+      return { kind: "text", finalUrl, contentType: type, text: decodeText(raw, charset, false) };
+    }
     const isMarkdown = type === "text/markdown" || type === "text/x-markdown";
     const isHtmlType = type === "text/html" || type === "application/xhtml+xml";
     if (type && !isMarkdown && !isHtmlType) {
@@ -474,7 +488,7 @@ function retryDelayMs(err: unknown, attempt: number, random: () => number): numb
   return Math.min(Math.round(nominal * (0.5 + random() * 0.5)), RETRY_MAX_DELAY_MS);
 }
 
-async function fetchWithRetry(target: URL, ctx: FetchContext): Promise<FetchResult> {
+async function fetchWithRetry(target: URL, ctx: FetchContext): Promise<AnyFetchResult> {
   for (let attempt = 0; ; attempt++) {
     const remaining = ctx.deadline - ctx.now();
     if (remaining <= 0) throw errors.timeout(target.href, ctx.totalMs);
@@ -509,8 +523,7 @@ export interface FetchPageOptions extends FetchOptions {
 
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Promise<FetchResult> {
-  const url = parseUrl(rawUrl);
+function buildContext(opts: FetchPageOptions): FetchContext {
   const env = opts.env ?? process.env;
   const proxyEnv = readProxyEnv(env);
   const policy = readNetworkPolicy(env, opts.netHooks);
@@ -523,7 +536,7 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
   const fetchImpl = opts.fetchImpl ?? (dispatcher ? (undiciFetch as unknown as typeof fetch) : globalThis.fetch);
   const totalMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
-  const ctx: FetchContext = {
+  return {
     fetchImpl,
     dispatcher,
     proxyEnv,
@@ -535,11 +548,18 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
     sleep: opts.sleep ?? realSleep,
     random: opts.random ?? Math.random,
   };
+}
+
+export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Promise<FetchResult> {
+  const url = parseUrl(rawUrl);
+  // Sem ctx.textResource, fetchOnce só devolve FetchResult (daí os casts abaixo).
+  const ctx = buildContext(opts);
+  const { now, totalMs } = ctx;
 
   const alt = findRewrite(url);
   if (alt) {
     try {
-      return await fetchWithRetry(alt, ctx);
+      return (await fetchWithRetry(alt, ctx)) as FetchResult;
     } catch (err) {
       // 429 (e demais status já retentados) esgotados não caem para a URL original: é o mesmo host.
       const fallbackable =
@@ -551,7 +571,54 @@ export async function fetchPage(rawUrl: string, opts: FetchPageOptions = {}): Pr
       if (!fallbackable) throw err;
     }
     // O fallback tem orçamento próprio (totalMs segue como teto por URL).
-    return fetchWithRetry(url, { ...ctx, deadline: now() + totalMs });
+    return (await fetchWithRetry(url, { ...ctx, deadline: now() + totalMs })) as FetchResult;
   }
-  return fetchWithRetry(url, ctx);
+  return (await fetchWithRetry(url, ctx)) as FetchResult;
+}
+
+// ------------------------------------------------------- recursos de texto (crawl)
+
+/** Recursos de texto que o crawl precisa ler e que fetchPage recusa de propósito. */
+export type TextResourceKind = "xml" | "robots";
+
+interface TextResourceSpec {
+  accept: string;
+  types: readonly string[];
+  maxBytes: number;
+}
+
+/** Teto de bytes por recurso: robots.txt até 512 KiB (como no RFC 9309), sitemap até 5 MiB. */
+const TEXT_RESOURCES: Record<TextResourceKind, TextResourceSpec> = {
+  xml: { accept: "application/xml, text/xml;q=0.9", types: ["application/xml", "text/xml"], maxBytes: 5 * 1024 * 1024 },
+  robots: { accept: "text/plain", types: ["text/plain"], maxBytes: 512 * 1024 },
+};
+
+export interface TextResource {
+  finalUrl: string;
+  /** Content-type recebido (vazio se o servidor não informou). */
+  contentType: string;
+  text: string;
+}
+
+/**
+ * Como fetchPage (mesma política de rede a cada salto, proxy, retry e limites), mas aceita SÓ os tipos de
+ * `kind` ("xml": application/xml e text/xml; "robots": text/plain) e devolve o texto cru, sem conversão.
+ * Usado apenas pelo crawl (sitemaps e robots.txt); fetchPage continua recusando esses tipos.
+ */
+export async function fetchTextResource(
+  rawUrl: string,
+  kind: TextResourceKind,
+  opts: FetchPageOptions = {},
+): Promise<TextResource> {
+  const url = parseUrl(rawUrl);
+  const ctx: FetchContext = { ...buildContext(opts), textResource: TEXT_RESOURCES[kind] };
+  // Sem as regras de reescrita por domínio: elas valem só para páginas.
+  const result = await fetchWithRetry(url, ctx);
+  if (result.kind !== "text") throw errors.unsupportedContentType("", url.href);
+  return { finalUrl: result.finalUrl, contentType: result.contentType, text: result.text };
+}
+
+/** Status HTTP e Retry-After (ms) de uma falha HTTP de fetchPage/fetchTextResource; null para outros erros. */
+export function httpFailureInfo(err: unknown): { status: number; retryAfterMs: number | undefined } | null {
+  return err instanceof HttpFailure ? { status: err.status, retryAfterMs: err.retryAfterMs } : null;
 }

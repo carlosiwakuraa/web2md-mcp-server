@@ -122,7 +122,7 @@ describe("tool de lote via stdio", () => {
   it("tools/list mostra as duas tools, com a regra de subagentes na descrição do lote", async () => {
     const r = await client.request("tools/list");
     const tools = r.result!.tools as Array<Record<string, any>>;
-    expect(tools.map((t) => t.name).sort()).toEqual(["web2md_fetch_markdown", BATCH]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["web2md_crawl", "web2md_fetch_markdown", BATCH]);
     const batch = tools.find((t) => t.name === BATCH)!;
     expect(batch.annotations).toMatchObject({
       readOnlyHint: false,

@@ -14,6 +14,8 @@ import type { ConvertOutput, ConvertRequest } from "./protocol.js";
 export interface ConvertHtmlOptions {
   mode: Mode;
   includeLinks: boolean;
+  /** Coleta os links (em ConvertedPage.links) sem anexar a seção "## Links da página" (usado pelo crawl). */
+  collectLinks?: boolean;
 }
 
 /** Contexto de conversão: resolve URLs relativas contra `baseUrl`; fragmentos (`#x`) ficam como estão. */
@@ -50,12 +52,12 @@ export function convertHtml(
   cleanDom(doc);
   const ctx = makeConvertContext(meta.baseUrl);
   // "Todos os links da página": coletados do body inteiro, antes de a extração remover nav/footer.
-  const links = opts.includeLinks ? collectLinks(doc.body, ctx.resolveUrl) : [];
+  const links = opts.includeLinks || opts.collectLinks ? collectLinks(doc.body, ctx.resolveUrl) : [];
   const { root } = extractMain(doc, opts.mode);
   assertUsableContent(doc, root, opts.mode, meta.url, scriptCount);
 
   let md = ensureSingleH1(convertToMarkdown(root, ctx), meta.title);
-  if (links.length > 0) {
+  if (opts.includeLinks && links.length > 0) {
     md = `${md.trimEnd()}\n\n${renderLinksSection(links)}`;
   }
   return { meta, body: postProcess(md), links, source: "html" };
@@ -70,7 +72,7 @@ export function runConvertRequest(req: ConvertRequest): ConvertOutput {
   const page = convertHtml(
     req.html,
     req.pageUrl,
-    { mode: req.mode, includeLinks: req.includeLinks },
+    { mode: req.mode, includeLinks: req.includeLinks, collectLinks: req.collectLinks === true },
     { maxNodes: req.limits.maxNodes, maxDepth: req.limits.maxDepth },
   );
   return { page, body: page.body, headings: req.wantHeadings ? parseHeadings(page.body) : null };

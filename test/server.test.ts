@@ -160,7 +160,7 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
     const r = await client.request("tools/list");
     expect(r.result!.resultType).toBe("complete");
     const tools = r.result!.tools as Array<Record<string, any>>;
-    expect(tools.map((t) => t.name).sort()).toEqual(["web2md_fetch_markdown", "web2md_fetch_markdown_batch"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["web2md_crawl", "web2md_fetch_markdown", "web2md_fetch_markdown_batch"]);
     const tool = tools.find((t) => t.name === "web2md_fetch_markdown")!;
 
     expect(tool.name).toBe("web2md_fetch_markdown");
@@ -206,6 +206,40 @@ describe("servidor MCP (stdio, spec 2026-07-28)", () => {
     expect(Object.keys(tool.outputSchema.properties).sort()).toEqual(
       ["document_chars", "headings", "headings_truncated", "next_start_index", "saved_path", "section", "source", "total_chars", "url"].sort(),
     );
+  });
+
+  it("tools/list expõe web2md_crawl com schema e annotations", async () => {
+    const r = await client.request("tools/list");
+    const tool = (r.result!.tools as Array<Record<string, any>>).find((t) => t.name === "web2md_crawl")!;
+    expect(tool.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: true, destructiveHint: false });
+    const input = tool.inputSchema;
+    expect(input.required).toEqual(["url"]);
+    expect(input.additionalProperties).toBe(false);
+    expect(Object.keys(input.properties).sort()).toEqual(
+      ["exclude_patterns", "include_links", "max_depth", "max_pages", "mode", "path_prefix", "source", "url"].sort(),
+    );
+    expect(input.properties.source.enum).toEqual(["auto", "sitemap", "links"]);
+    expect(input.properties.max_pages.maximum).toBe(100);
+    expect(input.properties.max_depth.maximum).toBe(5);
+    expect(Object.keys(tool.outputSchema.properties)).toEqual(
+      expect.arrayContaining(["root", "source_used", "discovered", "converted", "failed", "skipped", "files", "output_dir", "truncated", "elapsed_ms"]),
+    );
+  });
+
+  it("web2md_crawl de ponta a ponta: salva o arquivo e devolve só o manifesto", async () => {
+    const r = await client.request(
+      "tools/call",
+      { name: "web2md_crawl", arguments: { url: `${baseUrl}/guide.md`, source: "links", max_depth: 0 } },
+      30_000,
+    );
+    expect(r.error).toBeUndefined();
+    expect(r.result!.isError).toBeFalsy();
+    const sc = r.result!.structuredContent;
+    expect(sc.source_used).toBe("links");
+    expect(sc.converted).toBe(1);
+    expect(sc.files[0].title).toBe("Guia");
+    expect(readFileSync(sc.files[0].saved_path, "utf8")).toContain("Passo 3 da instalação");
+    expect(r.result!.content[0].text).not.toContain("Passo 3 da instalação");
   });
 
   it("URL inválida devolve isError com mensagem (sem erro de protocolo)", async () => {

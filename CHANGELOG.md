@@ -2,6 +2,10 @@
 
 Histórico de mudanças do web2md-mcp-server, da versão mais recente para a mais antiga. Para instalação e uso, veja o [README](README.md).
 
+## v1.6.0 (em desenvolvimento)
+
+- **Crawl de site e sitemap:** nova tool `web2md_crawl` para pedidos como "baixa toda a documentação da lib X". A partir de uma URL raiz, descobre as páginas pelo sitemap (`robots.txt` ou `/sitemap.xml`, com sitemap index) ou seguindo links em largura, só na mesma origem e dentro de um prefixo de caminho, respeitando o `robots.txt`, `exclude_patterns`, `max_pages` (até 100) e `max_depth`. Cada página é salva como `.md` e a resposta traz só o manifesto, sem o conteúdo (ver [Crawl de site e sitemap](README.md#crawl-de-site-e-sitemap-v160)).
+
 ## v1.5.0
 
 - **Pedidos em linguagem natural para salvar:** as descrições das tools ensinam o modelo a escolher `return_content` pela intenção do pedido. "Salva essa página" ou "baixa essa doc" passam a só gravar o `.md` e devolver o caminho, sem trazer o conteúdo ao contexto; não é mais preciso escrever `return_content=false` (ver [Trazer ou não o conteúdo ao contexto](README.md#trazer-ou-não-o-conteúdo-ao-contexto)).

@@ -9,6 +9,8 @@ export type ConvertRequest =
       pageUrl: string;
       mode: Mode;
       includeLinks: boolean;
+      /** Coleta os links sem anexá-los ao corpo (crawl). */
+      collectLinks?: boolean;
       /** Também lista os headings do corpo (parseHeadings), para outline/section/fragmento. */
       wantHeadings: boolean;
       limits: { maxNodes: number; maxDepth: number };

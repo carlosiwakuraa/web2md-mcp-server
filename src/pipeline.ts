@@ -43,6 +43,8 @@ export type PipelineResult = PageSlice & {
   headings: OutlineEntry[] | null;
   /** true se `headings` foi cortada em MAX_STRUCTURED_HEADINGS (há mais headings do que os listados). */
   headings_truncated: boolean;
+  /** Só com RunOptions.collectLinks em página HTML: hrefs absolutos de todos os links do <body> (crawl). */
+  links?: string[];
 };
 
 /**
@@ -89,6 +91,8 @@ export function formatLocalIso(date: Date = new Date()): string {
 export type RunOptions = ConvertInWorkerOptions & {
   /** Semáforo de requisições (padrão: o global do processo; injetável em testes). */
   requestLimiter?: Limiter;
+  /** Devolve `links` (HTML) sem anexar a seção de links ao documento. Usado pelo crawl. */
+  collectLinks?: boolean;
 };
 
 /** Semáforo global: teto de requisições (fetch + conversão) em andamento no processo, somando todas as tools. */
@@ -131,6 +135,7 @@ async function runPipelineUnlimited(
   let fm: Frontmatter;
   let body: string;
   let headings: HeadingInfo[] = [];
+  let links: string[] | undefined;
 
   if (fetched.kind === "native-markdown") {
     const out = await postProcessInWorker(fetched.markdown, wantHeadings, runOpts);
@@ -149,11 +154,13 @@ async function runPipelineUnlimited(
         pageUrl: fetched.finalUrl,
         mode: conversionMode(input.mode),
         includeLinks: input.include_links,
+        collectLinks: runOpts.collectLinks === true,
         wantHeadings,
       },
       runOpts,
     );
     const page = out.page!;
+    if (runOpts.collectLinks) links = page.links.map((l) => l.href);
     body = out.body;
     headings = out.headings ?? [];
     fm = {
@@ -168,7 +175,14 @@ async function runPipelineUnlimited(
   }
 
   const document = renderDocument(fm, body);
-  const common = { source: fm.source, url: fm.url, document, document_chars: document.length, title: fm.title };
+  const common = {
+    source: fm.source,
+    url: fm.url,
+    document,
+    document_chars: document.length,
+    title: fm.title,
+    ...(links ? { links } : {}),
+  };
 
   let target: HeadingInfo | undefined;
   if (wantHeadings) {
